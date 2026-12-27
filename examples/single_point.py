@@ -19,4 +19,4 @@ p.RI = True
 #p.occ_method="Trigonometric"
 p.occ_method="Softmax"
 
-E, C, gamma, fmiug0 = pynof.compute_energy(mol, p)
+E, C, n, fmiug0 = pynof.compute_energy(mol, p)
