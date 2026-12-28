@@ -627,9 +627,8 @@ def n_to_gammas_softmax(n, no1, ndoc, ndns, ncwo):
     nv = ncwo * ndoc
     gamma = np.zeros(nv)
     for i in range(ndoc):
-
         ll = no1 + ndns + (ndoc - i - 1)
-        ul = ll + ndoc * (ncwo - 1)
+        ul = ll + ndoc * ncwo
 
         llg = ll - ndns - no1
         ulg = ul - ndns - no1
