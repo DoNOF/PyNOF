@@ -461,7 +461,7 @@ def n_to_gammas_softmax(n, no1, ndoc, ndns, ncwo):
         gamma_pi = gamma[llg:ulg:ndoc]
 
         for j in range(ncwo):
-            gamma_pi[j] = np.log(max(n_pi[j], 1e-16)) - np.log(n[i])
+            gamma_pi[j] = np.log(max(n_pi[j], 1e-16)) - np.log(n[no1 + i])
 
     return gamma
 

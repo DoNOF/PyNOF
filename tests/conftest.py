@@ -14,8 +14,6 @@ def make_params(
     ndoc=3,
     nsoc=0,
     ncwo=2,
-    mspin=0,
-    high_spin=False,
     occ_method="Trigonometric",
 ):
     """Construye un objeto ligero con los parametros de espacio activo que usan las funciones puras."""
@@ -36,8 +34,6 @@ def make_params(
         ncwo=ncwo,
         nbf5=nbf5,
         nv=nv,
-        MSpin=mspin,
-        HighSpin=high_spin,
         occ_method=occ_method,
     )
 

@@ -80,16 +80,19 @@ def test_h2_ccpvdz_ri_matches_full(workdir):
     assert E_ri == pytest.approx(E_full, abs=5e-4)
 
 
-def test_lih_frozen_core_trigonometric(workdir):
+@pytest.mark.parametrize("ipnof", [4, 5, 7, 8])
+@pytest.mark.parametrize("occ_method", ["Trigonometric", "Softmax"])
+def test_lih_frozen_core(workdir, ipnof, occ_method):
     mol = make_lih()
     p = pynof.param(mol, "sto-3g")
     p.no1 = 1
     p.ndoc = p.nbeta - p.no1
     p.ndns = p.ndoc + p.nsoc
     p.set_ncwo(-1)
-    p.ipnof = 8
-    p.occ_method = "Trigonometric"
+    p.ipnof = ipnof
+    p.occ_method = occ_method
     p.orb_method = "ID"
+    p.title = f"lih_p{ipnof}_{occ_method}"
 
     E, _, n, _ = pynof.compute_energy(mol, p, printmode=False)
 

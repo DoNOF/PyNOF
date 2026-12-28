@@ -1,0 +1,634 @@
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Sun Dec 27 21:00:39 2026
+Timers Off: Sun Dec 27 21:01:23 2026
+
+Wall Time:       43.93 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+Libint2ERI::Libint2ERI              :      0.000u      0.050s      0.021w      5 calls
+DFH: sparsity prep                  :      0.000u      0.017s      0.011w      1 calls
+DFH: initialize()                   :      0.017u      0.017s      0.025w      1 calls
+DFH: AO Construction                :      0.000u      0.000s      0.002w      1 calls
+DFH: AO-Met. Contraction            :      0.000u      0.000s      0.001w      1 calls
+HF: Form core H                     :      0.000u      0.000s      0.001w      1 calls
+HF: Form S/X                        :      0.000u      0.000s      0.000w      1 calls
+HF: Guess                           :      0.050u      0.000s      0.029w      1 calls
+SAD Guess                           :      0.033u      0.000s      0.028w      1 calls
+HF: Form G                          :      0.017u      0.000s      0.002w      8 calls
+JK: D                               :      0.000u      0.000s      0.000w      8 calls
+JK: USO2AO                          :      0.000u      0.000s      0.000w      8 calls
+JK: JK                              :      0.017u      0.000s      0.002w      8 calls
+DFH: compute_JK()                   :      0.017u      0.000s      0.002w      8 calls
+DFH: Grabbing AOs                   :      0.000u      0.000s      0.000w      8 calls
+DFH: compute_J                      :      0.000u      0.000s      0.000w      8 calls
+DFH: compute_K                      :      0.017u      0.000s      0.001w      8 calls
+JK: AO2USO                          :      0.000u      0.000s      0.000w      8 calls
+HF: Form F                          :      0.000u      0.000s      0.000w      8 calls
+HF: Form D                          :      0.000u      0.000s      0.000w      8 calls
+HF: DIIS                            :      0.017u      0.000s      0.021w      7 calls
+HF: Form C                          :      0.000u      0.000s      0.003w      7 calls
+
+--------------------------------------------------------------------------------------
+Libint2ERI::Libint2ERI              :      0.000u      0.017s      0.006w      2 calls
+DFH: sparsity prep                  :      0.000u      0.017s      0.011w      1 calls
+| Libint2ERI::Libint2ERI            :      0.000u      0.017s      0.009w      1 calls
+DFH: initialize()                   :      0.017u      0.017s      0.025w      1 calls
+| Libint2ERI::Libint2ERI            :      0.000u      0.017s      0.006w      2 calls
+| DFH: AO Construction              :      0.000u      0.000s      0.002w      1 calls
+| DFH: AO-Met. Contraction          :      0.000u      0.000s      0.001w      1 calls
+HF: Form core H                     :      0.000u      0.000s      0.001w      1 calls
+HF: Form S/X                        :      0.000u      0.000s      0.000w      1 calls
+HF: Guess                           :      0.050u      0.000s      0.029w      1 calls
+| SAD Guess                         :      0.033u      0.000s      0.028w      1 calls
+HF: Form G                          :      0.017u      0.000s      0.002w      8 calls
+| JK: D                             :      0.000u      0.000s      0.000w      8 calls
+| JK: USO2AO                        :      0.000u      0.000s      0.000w      8 calls
+| JK: JK                            :      0.017u      0.000s      0.002w      8 calls
+| | DFH: compute_JK()               :      0.017u      0.000s      0.002w      8 calls
+| | | DFH: Grabbing AOs             :      0.000u      0.000s      0.000w      8 calls
+| | | DFH: compute_J                :      0.000u      0.000s      0.000w      8 calls
+| | | DFH: compute_K                :      0.017u      0.000s      0.001w      8 calls
+| JK: AO2USO                        :      0.000u      0.000s      0.000w      8 calls
+HF: Form F                          :      0.000u      0.000s      0.000w      8 calls
+HF: Form D                          :      0.000u      0.000s      0.000w      8 calls
+HF: DIIS                            :      0.017u      0.000s      0.021w      7 calls
+HF: Form C                          :      0.000u      0.000s      0.003w      7 calls
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Sun Dec 27 21:06:01 2026
+Timers Off: Sun Dec 27 21:06:02 2026
+
+Wall Time:        1.55 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+
+--------------------------------------------------------------------------------------
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Sun Dec 27 21:06:33 2026
+Timers Off: Sun Dec 27 21:06:36 2026
+
+Wall Time:        2.41 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+
+--------------------------------------------------------------------------------------
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Sun Dec 27 21:07:08 2026
+Timers Off: Sun Dec 27 21:07:10 2026
+
+Wall Time:        1.97 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+
+--------------------------------------------------------------------------------------
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Sun Dec 27 21:08:20 2026
+Timers Off: Sun Dec 27 21:08:22 2026
+
+Wall Time:        1.84 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+
+--------------------------------------------------------------------------------------
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Sun Dec 27 21:11:26 2026
+Timers Off: Sun Dec 27 21:11:29 2026
+
+Wall Time:        2.40 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+
+--------------------------------------------------------------------------------------
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Sun Dec 27 21:18:35 2026
+Timers Off: Sun Dec 27 21:18:38 2026
+
+Wall Time:        2.45 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+
+--------------------------------------------------------------------------------------
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Sun Dec 27 21:20:42 2026
+Timers Off: Sun Dec 27 21:20:43 2026
+
+Wall Time:        1.85 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+
+--------------------------------------------------------------------------------------
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Sun Dec 27 21:20:57 2026
+Timers Off: Sun Dec 27 21:20:59 2026
+
+Wall Time:        2.41 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+
+--------------------------------------------------------------------------------------
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Sun Dec 27 21:22:20 2026
+Timers Off: Sun Dec 27 21:22:23 2026
+
+Wall Time:        2.41 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+
+--------------------------------------------------------------------------------------
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Sun Dec 27 21:23:56 2026
+Timers Off: Sun Dec 27 21:23:58 2026
+
+Wall Time:        2.36 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+
+--------------------------------------------------------------------------------------
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Sun Dec 27 21:25:55 2026
+Timers Off: Sun Dec 27 21:26:01 2026
+
+Wall Time:        6.03 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+Libint2ERI::Libint2ERI              :      0.017u      0.033s      0.036w      5 calls
+DFH: sparsity prep                  :      0.017u      0.017s      0.018w      1 calls
+DFH: initialize()                   :      0.033u      0.017s      0.025w      1 calls
+DFH: AO Construction                :      0.017u      0.000s      0.004w      1 calls
+DFH: AO-Met. Contraction            :      0.000u      0.000s      0.001w      1 calls
+HF: Form core H                     :      0.000u      0.000s      0.001w      1 calls
+HF: Form S/X                        :      0.000u      0.000s      0.000w      1 calls
+HF: Guess                           :      0.050u      0.017s      0.045w      1 calls
+SAD Guess                           :      0.050u      0.017s      0.043w      1 calls
+HF: Form G                          :      0.017u      0.000s      0.005w      8 calls
+JK: D                               :      0.000u      0.000s      0.000w      8 calls
+JK: USO2AO                          :      0.000u      0.000s      0.000w      8 calls
+JK: JK                              :      0.017u      0.000s      0.004w      8 calls
+DFH: compute_JK()                   :      0.017u      0.000s      0.004w      8 calls
+DFH: Grabbing AOs                   :      0.000u      0.000s      0.000w      8 calls
+DFH: compute_J                      :      0.000u      0.000s      0.001w      8 calls
+DFH: compute_K                      :      0.017u      0.000s      0.003w      8 calls
+JK: AO2USO                          :      0.000u      0.000s      0.000w      8 calls
+HF: Form F                          :      0.000u      0.000s      0.000w      8 calls
+HF: Form D                          :      0.000u      0.000s      0.000w      8 calls
+HF: DIIS                            :      0.100u      0.017s      0.037w      7 calls
+HF: Form C                          :      0.000u      0.000s      0.004w      7 calls
+
+--------------------------------------------------------------------------------------
+Libint2ERI::Libint2ERI              :      0.000u      0.000s      0.011w      2 calls
+DFH: sparsity prep                  :      0.017u      0.017s      0.018w      1 calls
+| Libint2ERI::Libint2ERI            :      0.017u      0.017s      0.015w      1 calls
+DFH: initialize()                   :      0.033u      0.017s      0.025w      1 calls
+| Libint2ERI::Libint2ERI            :      0.000u      0.017s      0.011w      2 calls
+| DFH: AO Construction              :      0.017u      0.000s      0.004w      1 calls
+| DFH: AO-Met. Contraction          :      0.000u      0.000s      0.001w      1 calls
+HF: Form core H                     :      0.000u      0.000s      0.001w      1 calls
+HF: Form S/X                        :      0.000u      0.000s      0.000w      1 calls
+HF: Guess                           :      0.050u      0.017s      0.045w      1 calls
+| SAD Guess                         :      0.050u      0.017s      0.043w      1 calls
+HF: Form G                          :      0.017u      0.000s      0.005w      8 calls
+| JK: D                             :      0.000u      0.000s      0.000w      8 calls
+| JK: USO2AO                        :      0.000u      0.000s      0.000w      8 calls
+| JK: JK                            :      0.017u      0.000s      0.004w      8 calls
+| | DFH: compute_JK()               :      0.017u      0.000s      0.004w      8 calls
+| | | DFH: Grabbing AOs             :      0.000u      0.000s      0.000w      8 calls
+| | | DFH: compute_J                :      0.000u      0.000s      0.001w      8 calls
+| | | DFH: compute_K                :      0.017u      0.000s      0.003w      8 calls
+| JK: AO2USO                        :      0.000u      0.000s      0.000w      8 calls
+HF: Form F                          :      0.000u      0.000s      0.000w      8 calls
+HF: Form D                          :      0.000u      0.000s      0.000w      8 calls
+HF: DIIS                            :      0.100u      0.017s      0.037w      7 calls
+HF: Form C                          :      0.000u      0.000s      0.004w      7 calls
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Sun Dec 27 23:49:24 2026
+Timers Off: Sun Dec 27 23:50:11 2026
+
+Wall Time:       47.08 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+Libint2ERI::Libint2ERI              :      0.017u      0.050s      0.035w      5 calls
+DFH: sparsity prep                  :      0.017u      0.033s      0.018w      1 calls
+DFH: initialize()                   :      0.017u      0.017s      0.023w      1 calls
+DFH: AO Construction                :      0.000u      0.000s      0.004w      1 calls
+DFH: AO-Met. Contraction            :      0.000u      0.000s      0.001w      1 calls
+HF: Form core H                     :      0.000u      0.000s      0.001w      1 calls
+HF: Form S/X                        :      0.000u      0.000s      0.000w      1 calls
+HF: Guess                           :      0.067u      0.000s      0.046w      1 calls
+SAD Guess                           :      0.050u      0.000s      0.045w      1 calls
+HF: Form G                          :      0.000u      0.000s      0.005w      8 calls
+JK: D                               :      0.000u      0.000s      0.000w      8 calls
+JK: USO2AO                          :      0.000u      0.000s      0.000w      8 calls
+JK: JK                              :      0.000u      0.000s      0.004w      8 calls
+DFH: compute_JK()                   :      0.000u      0.000s      0.004w      8 calls
+DFH: Grabbing AOs                   :      0.000u      0.000s      0.000w      8 calls
+DFH: compute_J                      :      0.000u      0.000s      0.001w      8 calls
+DFH: compute_K                      :      0.000u      0.000s      0.003w      8 calls
+JK: AO2USO                          :      0.000u      0.000s      0.000w      8 calls
+HF: Form F                          :      0.000u      0.000s      0.000w      8 calls
+HF: Form D                          :      0.000u      0.000s      0.000w      8 calls
+HF: DIIS                            :      0.050u      0.000s      0.036w      7 calls
+HF: Form C                          :      0.000u      0.000s      0.004w      7 calls
+
+--------------------------------------------------------------------------------------
+Libint2ERI::Libint2ERI              :      0.017u      0.000s      0.010w      2 calls
+DFH: sparsity prep                  :      0.017u      0.033s      0.018w      1 calls
+| Libint2ERI::Libint2ERI            :      0.000u      0.033s      0.015w      1 calls
+DFH: initialize()                   :      0.017u      0.017s      0.023w      1 calls
+| Libint2ERI::Libint2ERI            :      0.000u      0.017s      0.010w      2 calls
+| DFH: AO Construction              :      0.000u      0.000s      0.004w      1 calls
+| DFH: AO-Met. Contraction          :      0.000u      0.000s      0.001w      1 calls
+HF: Form core H                     :      0.000u      0.000s      0.001w      1 calls
+HF: Form S/X                        :      0.000u      0.000s      0.000w      1 calls
+HF: Guess                           :      0.067u      0.000s      0.046w      1 calls
+| SAD Guess                         :      0.050u      0.000s      0.045w      1 calls
+HF: Form G                          :      0.000u      0.000s      0.005w      8 calls
+| JK: D                             :      0.000u      0.000s      0.000w      8 calls
+| JK: USO2AO                        :      0.000u      0.000s      0.000w      8 calls
+| JK: JK                            :      0.000u      0.000s      0.004w      8 calls
+| | DFH: compute_JK()               :      0.000u      0.000s      0.004w      8 calls
+| | | DFH: Grabbing AOs             :      0.000u      0.000s      0.000w      8 calls
+| | | DFH: compute_J                :      0.000u      0.000s      0.001w      8 calls
+| | | DFH: compute_K                :      0.000u      0.000s      0.003w      8 calls
+| JK: AO2USO                        :      0.000u      0.000s      0.000w      8 calls
+HF: Form F                          :      0.000u      0.000s      0.000w      8 calls
+HF: Form D                          :      0.000u      0.000s      0.000w      8 calls
+HF: DIIS                            :      0.050u      0.000s      0.036w      7 calls
+HF: Form C                          :      0.000u      0.000s      0.004w      7 calls
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Mon Dec 28 00:48:39 2026
+Timers Off: Mon Dec 28 00:49:33 2026
+
+Wall Time:       54.27 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+Libint2ERI::Libint2ERI              :      0.033u      0.000s      0.010w    111 calls
+DFH: sparsity prep                  :      0.000u      0.000s      0.019w     20 calls
+DFH: initialize()                   :      0.083u      0.000s      0.084w     20 calls
+DFH: AO Construction                :      0.000u      0.000s      0.002w     20 calls
+DFH: AO-Met. Contraction            :      0.000u      0.000s      0.000w     20 calls
+HF: Form core H                     :      0.000u      0.000s      0.004w     20 calls
+HF: Form S/X                        :      0.000u      0.000s      0.001w     20 calls
+HF: Guess                           :      0.317u      0.017s      0.186w     20 calls
+SAD Guess                           :      0.283u      0.017s      0.165w     20 calls
+HF: Form G                          :      0.017u      0.000s      0.006w     68 calls
+JK: D                               :      0.017u      0.000s      0.001w     68 calls
+JK: USO2AO                          :      0.000u      0.000s      0.000w     68 calls
+JK: JK                              :      0.000u      0.000s      0.003w     68 calls
+DFH: compute_JK()                   :      0.000u      0.000s      0.003w     68 calls
+DFH: Grabbing AOs                   :      0.000u      0.000s      0.000w     68 calls
+DFH: compute_J                      :      0.000u      0.000s      0.001w     68 calls
+DFH: compute_K                      :      0.000u      0.000s      0.001w     68 calls
+JK: AO2USO                          :      0.000u      0.000s      0.000w     68 calls
+HF: Form F                          :      0.000u      0.000s      0.000w     68 calls
+HF: Form D                          :      0.000u      0.000s      0.000w     68 calls
+HF: DIIS                            :      0.133u      0.017s      0.129w     48 calls
+HF: Form C                          :      0.050u      0.000s      0.015w     48 calls
+
+--------------------------------------------------------------------------------------
+Libint2ERI::Libint2ERI              :      0.017u      0.000s      0.006w     51 calls
+DFH: sparsity prep                  :      0.000u      0.000s      0.019w     20 calls
+| Libint2ERI::Libint2ERI            :      0.000u      0.000s      0.001w     20 calls
+DFH: initialize()                   :      0.083u      0.000s      0.084w     20 calls
+| Libint2ERI::Libint2ERI            :      0.017u      0.000s      0.003w     40 calls
+| DFH: AO Construction              :      0.000u      0.000s      0.002w     20 calls
+| DFH: AO-Met. Contraction          :      0.000u      0.000s      0.000w     20 calls
+HF: Form core H                     :      0.000u      0.000s      0.004w     20 calls
+HF: Form S/X                        :      0.000u      0.000s      0.001w     20 calls
+HF: Guess                           :      0.317u      0.017s      0.186w     20 calls
+| SAD Guess                         :      0.283u      0.017s      0.165w     20 calls
+HF: Form G                          :      0.017u      0.000s      0.006w     68 calls
+| JK: D                             :      0.017u      0.000s      0.001w     68 calls
+| JK: USO2AO                        :      0.000u      0.000s      0.000w     68 calls
+| JK: JK                            :      0.000u      0.000s      0.003w     68 calls
+| | DFH: compute_JK()               :      0.000u      0.000s      0.003w     68 calls
+| | | DFH: Grabbing AOs             :      0.000u      0.000s      0.000w     68 calls
+| | | DFH: compute_J                :      0.000u      0.000s      0.001w     68 calls
+| | | DFH: compute_K                :      0.000u      0.000s      0.001w     68 calls
+| JK: AO2USO                        :      0.000u      0.000s      0.000w     68 calls
+HF: Form F                          :      0.000u      0.000s      0.000w     68 calls
+HF: Form D                          :      0.000u      0.000s      0.000w     68 calls
+HF: DIIS                            :      0.133u      0.017s      0.129w     48 calls
+HF: Form C                          :      0.050u      0.000s      0.015w     48 calls
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Mon Dec 28 01:10:12 2026
+Timers Off: Mon Dec 28 01:10:26 2026
+
+Wall Time:       14.81 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+Libint2ERI::Libint2ERI              :      0.017u      0.000s      0.012w    110 calls
+DFH: sparsity prep                  :      0.033u      0.000s      0.024w     20 calls
+DFH: initialize()                   :      0.117u      0.033s      0.084w     20 calls
+DFH: AO Construction                :      0.017u      0.000s      0.001w     20 calls
+DFH: AO-Met. Contraction            :      0.000u      0.000s      0.000w     20 calls
+HF: Form core H                     :      0.000u      0.000s      0.004w     20 calls
+HF: Form S/X                        :      0.000u      0.000s      0.001w     20 calls
+HF: Guess                           :      0.333u      0.017s      0.217w     20 calls
+SAD Guess                           :      0.300u      0.017s      0.191w     20 calls
+HF: Form G                          :      0.000u      0.000s      0.006w     68 calls
+JK: D                               :      0.000u      0.000s      0.001w     68 calls
+JK: USO2AO                          :      0.000u      0.000s      0.000w     68 calls
+JK: JK                              :      0.000u      0.000s      0.003w     68 calls
+DFH: compute_JK()                   :      0.000u      0.000s      0.003w     68 calls
+DFH: Grabbing AOs                   :      0.000u      0.000s      0.000w     68 calls
+DFH: compute_J                      :      0.000u      0.000s      0.001w     68 calls
+DFH: compute_K                      :      0.000u      0.000s      0.001w     68 calls
+JK: AO2USO                          :      0.000u      0.000s      0.000w     68 calls
+HF: Form F                          :      0.000u      0.000s      0.000w     68 calls
+HF: Form D                          :      0.000u      0.000s      0.000w     68 calls
+HF: DIIS                            :      0.200u      0.017s      0.133w     48 calls
+HF: Form C                          :      0.017u      0.000s      0.015w     48 calls
+
+--------------------------------------------------------------------------------------
+Libint2ERI::Libint2ERI              :      0.017u      0.000s      0.007w     50 calls
+DFH: sparsity prep                  :      0.033u      0.000s      0.024w     20 calls
+| Libint2ERI::Libint2ERI            :      0.000u      0.000s      0.002w     20 calls
+DFH: initialize()                   :      0.117u      0.033s      0.084w     20 calls
+| Libint2ERI::Libint2ERI            :      0.000u      0.000s      0.002w     40 calls
+| DFH: AO Construction              :      0.017u      0.000s      0.001w     20 calls
+| DFH: AO-Met. Contraction          :      0.000u      0.000s      0.000w     20 calls
+HF: Form core H                     :      0.000u      0.000s      0.004w     20 calls
+HF: Form S/X                        :      0.000u      0.000s      0.001w     20 calls
+HF: Guess                           :      0.333u      0.017s      0.217w     20 calls
+| SAD Guess                         :      0.300u      0.017s      0.191w     20 calls
+HF: Form G                          :      0.000u      0.000s      0.006w     68 calls
+| JK: D                             :      0.000u      0.000s      0.001w     68 calls
+| JK: USO2AO                        :      0.000u      0.000s      0.000w     68 calls
+| JK: JK                            :      0.000u      0.000s      0.003w     68 calls
+| | DFH: compute_JK()               :      0.000u      0.000s      0.003w     68 calls
+| | | DFH: Grabbing AOs             :      0.000u      0.000s      0.000w     68 calls
+| | | DFH: compute_J                :      0.000u      0.000s      0.001w     68 calls
+| | | DFH: compute_K                :      0.000u      0.000s      0.001w     68 calls
+| JK: AO2USO                        :      0.000u      0.000s      0.000w     68 calls
+HF: Form F                          :      0.000u      0.000s      0.000w     68 calls
+HF: Form D                          :      0.000u      0.000s      0.000w     68 calls
+HF: DIIS                            :      0.200u      0.017s      0.133w     48 calls
+HF: Form C                          :      0.017u      0.000s      0.015w     48 calls
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Mon Dec 28 01:32:29 2026
+Timers Off: Mon Dec 28 01:32:44 2026
+
+Wall Time:       15.34 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+Libint2ERI::Libint2ERI              :      0.000u      0.000s      0.013w    103 calls
+DFH: sparsity prep                  :      0.033u      0.000s      0.022w     19 calls
+DFH: initialize()                   :      0.133u      0.017s      0.081w     19 calls
+DFH: AO Construction                :      0.000u      0.000s      0.001w     19 calls
+DFH: AO-Met. Contraction            :      0.000u      0.000s      0.000w     19 calls
+HF: Form core H                     :      0.000u      0.000s      0.004w     19 calls
+HF: Form S/X                        :      0.000u      0.000s      0.001w     19 calls
+HF: Guess                           :      0.333u      0.017s      0.208w     19 calls
+SAD Guess                           :      0.250u      0.017s      0.184w     19 calls
+HF: Form G                          :      0.017u      0.000s      0.006w     65 calls
+JK: D                               :      0.000u      0.000s      0.001w     65 calls
+JK: USO2AO                          :      0.000u      0.000s      0.000w     65 calls
+JK: JK                              :      0.017u      0.000s      0.003w     65 calls
+DFH: compute_JK()                   :      0.017u      0.000s      0.003w     65 calls
+DFH: Grabbing AOs                   :      0.000u      0.000s      0.000w     65 calls
+DFH: compute_J                      :      0.000u      0.000s      0.001w     65 calls
+DFH: compute_K                      :      0.017u      0.000s      0.001w     65 calls
+JK: AO2USO                          :      0.000u      0.000s      0.000w     65 calls
+HF: Form F                          :      0.000u      0.000s      0.000w     65 calls
+HF: Form D                          :      0.000u      0.000s      0.000w     65 calls
+HF: DIIS                            :      0.233u      0.000s      0.130w     46 calls
+HF: Form C                          :      0.017u      0.000s      0.015w     46 calls
+
+--------------------------------------------------------------------------------------
+Libint2ERI::Libint2ERI              :      0.000u      0.000s      0.009w     46 calls
+DFH: sparsity prep                  :      0.033u      0.000s      0.022w     19 calls
+| Libint2ERI::Libint2ERI            :      0.000u      0.000s      0.002w     19 calls
+DFH: initialize()                   :      0.133u      0.017s      0.081w     19 calls
+| Libint2ERI::Libint2ERI            :      0.000u      0.000s      0.003w     38 calls
+| DFH: AO Construction              :      0.000u      0.000s      0.001w     19 calls
+| DFH: AO-Met. Contraction          :      0.000u      0.000s      0.000w     19 calls
+HF: Form core H                     :      0.000u      0.000s      0.004w     19 calls
+HF: Form S/X                        :      0.000u      0.000s      0.001w     19 calls
+HF: Guess                           :      0.333u      0.017s      0.208w     19 calls
+| SAD Guess                         :      0.250u      0.017s      0.184w     19 calls
+HF: Form G                          :      0.017u      0.000s      0.006w     65 calls
+| JK: D                             :      0.000u      0.000s      0.001w     65 calls
+| JK: USO2AO                        :      0.000u      0.000s      0.000w     65 calls
+| JK: JK                            :      0.017u      0.000s      0.003w     65 calls
+| | DFH: compute_JK()               :      0.017u      0.000s      0.003w     65 calls
+| | | DFH: Grabbing AOs             :      0.000u      0.000s      0.000w     65 calls
+| | | DFH: compute_J                :      0.000u      0.000s      0.001w     65 calls
+| | | DFH: compute_K                :      0.017u      0.000s      0.001w     65 calls
+| JK: AO2USO                        :      0.000u      0.000s      0.000w     65 calls
+HF: Form F                          :      0.000u      0.000s      0.000w     65 calls
+HF: Form D                          :      0.000u      0.000s      0.000w     65 calls
+HF: DIIS                            :      0.233u      0.000s      0.130w     46 calls
+HF: Form C                          :      0.017u      0.000s      0.015w     46 calls
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Mon Dec 28 01:46:45 2026
+Timers Off: Mon Dec 28 01:46:46 2026
+
+Wall Time:        1.32 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+
+--------------------------------------------------------------------------------------
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Mon Dec 28 01:47:15 2026
+Timers Off: Mon Dec 28 01:47:31 2026
+
+Wall Time:       15.38 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+Libint2ERI::Libint2ERI              :      0.000u      0.000s      0.011w    103 calls
+DFH: sparsity prep                  :      0.067u      0.000s      0.024w     19 calls
+DFH: initialize()                   :      0.083u      0.017s      0.084w     19 calls
+DFH: AO Construction                :      0.000u      0.000s      0.001w     19 calls
+DFH: AO-Met. Contraction            :      0.000u      0.000s      0.000w     19 calls
+HF: Form core H                     :      0.000u      0.000s      0.003w     19 calls
+HF: Form S/X                        :      0.000u      0.000s      0.001w     19 calls
+HF: Guess                           :      0.417u      0.017s      0.219w     19 calls
+SAD Guess                           :      0.333u      0.017s      0.193w     19 calls
+HF: Form G                          :      0.000u      0.000s      0.005w     65 calls
+JK: D                               :      0.000u      0.000s      0.001w     65 calls
+JK: USO2AO                          :      0.000u      0.000s      0.000w     65 calls
+JK: JK                              :      0.000u      0.000s      0.003w     65 calls
+DFH: compute_JK()                   :      0.000u      0.000s      0.002w     65 calls
+DFH: Grabbing AOs                   :      0.000u      0.000s      0.000w     65 calls
+DFH: compute_J                      :      0.000u      0.000s      0.001w     65 calls
+DFH: compute_K                      :      0.000u      0.000s      0.001w     65 calls
+JK: AO2USO                          :      0.000u      0.000s      0.000w     65 calls
+HF: Form F                          :      0.000u      0.000s      0.000w     65 calls
+HF: Form D                          :      0.000u      0.000s      0.000w     65 calls
+HF: DIIS                            :      0.267u      0.017s      0.131w     46 calls
+HF: Form C                          :      0.033u      0.000s      0.015w     46 calls
+
+--------------------------------------------------------------------------------------
+Libint2ERI::Libint2ERI              :      0.000u      0.000s      0.007w     46 calls
+DFH: sparsity prep                  :      0.067u      0.000s      0.024w     19 calls
+| Libint2ERI::Libint2ERI            :      0.000u      0.000s      0.002w     19 calls
+DFH: initialize()                   :      0.083u      0.017s      0.084w     19 calls
+| Libint2ERI::Libint2ERI            :      0.000u      0.000s      0.002w     38 calls
+| DFH: AO Construction              :      0.000u      0.000s      0.001w     19 calls
+| DFH: AO-Met. Contraction          :      0.000u      0.000s      0.000w     19 calls
+HF: Form core H                     :      0.000u      0.000s      0.003w     19 calls
+HF: Form S/X                        :      0.000u      0.000s      0.001w     19 calls
+HF: Guess                           :      0.417u      0.017s      0.219w     19 calls
+| SAD Guess                         :      0.333u      0.017s      0.193w     19 calls
+HF: Form G                          :      0.000u      0.000s      0.005w     65 calls
+| JK: D                             :      0.000u      0.000s      0.001w     65 calls
+| JK: USO2AO                        :      0.000u      0.000s      0.000w     65 calls
+| JK: JK                            :      0.000u      0.000s      0.003w     65 calls
+| | DFH: compute_JK()               :      0.000u      0.000s      0.002w     65 calls
+| | | DFH: Grabbing AOs             :      0.000u      0.000s      0.000w     65 calls
+| | | DFH: compute_J                :      0.000u      0.000s      0.001w     65 calls
+| | | DFH: compute_K                :      0.000u      0.000s      0.001w     65 calls
+| JK: AO2USO                        :      0.000u      0.000s      0.000w     65 calls
+HF: Form F                          :      0.000u      0.000s      0.000w     65 calls
+HF: Form D                          :      0.000u      0.000s      0.000w     65 calls
+HF: DIIS                            :      0.267u      0.017s      0.131w     46 calls
+HF: Form C                          :      0.033u      0.000s      0.015w     46 calls
+
+**************************************************************************************
+
+Host: HP-Pavilion-Gaming-Laptop-15-ec1xxx
+
+Timers On : Mon Dec 28 11:42:01 2026
+Timers Off: Mon Dec 28 11:42:06 2026
+
+Wall Time:        5.14 seconds
+
+                                                       Time (seconds)
+Module                                       User      System        Wall        Calls
+Libint2ERI::Libint2ERI              :      0.033u      0.050s      0.033w      5 calls
+DFH: sparsity prep                  :      0.017u      0.017s      0.017w      1 calls
+DFH: initialize()                   :      0.033u      0.017s      0.021w      1 calls
+DFH: AO Construction                :      0.017u      0.000s      0.003w      1 calls
+DFH: AO-Met. Contraction            :      0.000u      0.000s      0.001w      1 calls
+HF: Form core H                     :      0.000u      0.000s      0.001w      1 calls
+HF: Form S/X                        :      0.000u      0.000s      0.000w      1 calls
+HF: Guess                           :      0.050u      0.017s      0.051w      1 calls
+SAD Guess                           :      0.050u      0.017s      0.049w      1 calls
+HF: Form G                          :      0.000u      0.000s      0.003w      8 calls
+JK: D                               :      0.000u      0.000s      0.000w      8 calls
+JK: USO2AO                          :      0.000u      0.000s      0.000w      8 calls
+JK: JK                              :      0.000u      0.000s      0.003w      8 calls
+DFH: compute_JK()                   :      0.000u      0.000s      0.003w      8 calls
+DFH: Grabbing AOs                   :      0.000u      0.000s      0.000w      8 calls
+DFH: compute_J                      :      0.000u      0.000s      0.001w      8 calls
+DFH: compute_K                      :      0.000u      0.000s      0.002w      8 calls
+JK: AO2USO                          :      0.000u      0.000s      0.000w      8 calls
+HF: Form F                          :      0.000u      0.000s      0.000w      8 calls
+HF: Form D                          :      0.000u      0.000s      0.000w      8 calls
+HF: DIIS                            :      0.050u      0.000s      0.032w      7 calls
+HF: Form C                          :      0.017u      0.000s      0.004w      7 calls
+
+--------------------------------------------------------------------------------------
+Libint2ERI::Libint2ERI              :      0.000u      0.017s      0.009w      2 calls
+DFH: sparsity prep                  :      0.017u      0.017s      0.017w      1 calls
+| Libint2ERI::Libint2ERI            :      0.017u      0.017s      0.014w      1 calls
+DFH: initialize()                   :      0.033u      0.017s      0.021w      1 calls
+| Libint2ERI::Libint2ERI            :      0.017u      0.017s      0.009w      2 calls
+| DFH: AO Construction              :      0.017u      0.000s      0.003w      1 calls
+| DFH: AO-Met. Contraction          :      0.000u      0.000s      0.001w      1 calls
+HF: Form core H                     :      0.000u      0.000s      0.001w      1 calls
+HF: Form S/X                        :      0.000u      0.000s      0.000w      1 calls
+HF: Guess                           :      0.050u      0.017s      0.051w      1 calls
+| SAD Guess                         :      0.050u      0.017s      0.049w      1 calls
+HF: Form G                          :      0.000u      0.000s      0.003w      8 calls
+| JK: D                             :      0.000u      0.000s      0.000w      8 calls
+| JK: USO2AO                        :      0.000u      0.000s      0.000w      8 calls
+| JK: JK                            :      0.000u      0.000s      0.003w      8 calls
+| | DFH: compute_JK()               :      0.000u      0.000s      0.003w      8 calls
+| | | DFH: Grabbing AOs             :      0.000u      0.000s      0.000w      8 calls
+| | | DFH: compute_J                :      0.000u      0.000s      0.001w      8 calls
+| | | DFH: compute_K                :      0.000u      0.000s      0.002w      8 calls
+| JK: AO2USO                        :      0.000u      0.000s      0.000w      8 calls
+HF: Form F                          :      0.000u      0.000s      0.000w      8 calls
+HF: Form D                          :      0.000u      0.000s      0.000w      8 calls
+HF: DIIS                            :      0.050u      0.000s      0.032w      7 calls
+HF: Form C                          :      0.017u      0.000s      0.004w      7 calls
+
+**************************************************************************************

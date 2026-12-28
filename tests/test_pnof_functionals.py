@@ -12,37 +12,32 @@ from conftest import finite_diff_gradient, make_params, random_mo_integrals
 # ---------------------------------------------------------------------------
 
 FUNCTIONAL_CASES = [
-    # (ipnof, ista, no1, ndoc, nsoc, ncwo, mspin, high_spin, occ_method)
-    (4, 0, 0, 3, 0, 1, 0, False, "Trigonometric"),
-    (4, 0, 0, 3, 0, 2, 0, False, "Trigonometric"),
-    (4, 0, 0, 2, 0, 2, 0, False, "Softmax"),
-    (5, 0, 0, 3, 0, 2, 0, False, "Trigonometric"),
-    (5, 0, 1, 2, 0, 2, 0, False, "Trigonometric"),
-    (5, 0, 0, 2, 2, 2, 0, False, "Trigonometric"),
-    (5, 0, 0, 2, 2, 2, 1, True, "Trigonometric"),
-    (7, 0, 0, 3, 0, 2, 0, False, "Trigonometric"),
-    (7, 1, 0, 3, 0, 2, 0, False, "Trigonometric"),
-    (7, 0, 1, 2, 0, 2, 0, False, "Trigonometric"),
-    (7, 0, 0, 2, 2, 2, 0, False, "Trigonometric"),
-    (7, 0, 0, 2, 2, 2, 1, True, "Trigonometric"),
-    (8, 0, 0, 3, 0, 1, 0, False, "Trigonometric"),
-    (8, 0, 0, 3, 0, 2, 0, False, "Trigonometric"),
-    (8, 0, 0, 3, 0, 2, 0, False, "Softmax"),
-    (8, 0, 1, 2, 0, 2, 0, False, "Trigonometric"),
-    (8, 0, 0, 2, 1, 2, 0, False, "Trigonometric"),
-    (8, 0, 0, 2, 2, 2, 0, False, "Trigonometric"),
-    (8, 0, 0, 2, 2, 2, 1, True, "Trigonometric"),
+    # (ipnof, ista, no1, ndoc, nsoc, ncwo, occ_method)
+    (4, 0, 0, 3, 0, 1, "Trigonometric"),
+    (4, 0, 0, 3, 0, 2, "Trigonometric"),
+    (4, 0, 0, 2, 0, 2, "Softmax"),
+    (4, 0, 1, 2, 0, 2, "Trigonometric"),
+    (4, 0, 2, 2, 0, 2, "Softmax"),
+    (5, 0, 0, 3, 0, 2, "Trigonometric"),
+    (5, 0, 1, 2, 0, 2, "Trigonometric"),
+    (5, 0, 0, 2, 2, 2, "Trigonometric"),
+    (7, 0, 0, 3, 0, 2, "Trigonometric"),
+    (7, 1, 0, 3, 0, 2, "Trigonometric"),
+    (7, 0, 1, 2, 0, 2, "Trigonometric"),
+    (7, 0, 0, 2, 2, 2, "Trigonometric"),
+    (8, 0, 0, 3, 0, 1, "Trigonometric"),
+    (8, 0, 0, 3, 0, 2, "Trigonometric"),
+    (8, 0, 0, 3, 0, 2, "Softmax"),
+    (8, 0, 2, 2, 0, 2, "Softmax"),
+    (8, 0, 1, 2, 0, 2, "Trigonometric"),
+    (8, 0, 0, 2, 1, 2, "Trigonometric"),
+    (8, 0, 0, 2, 2, 2, "Trigonometric"),
 ]
 
 
-@pytest.mark.parametrize(
-    "ipnof, ista, no1, ndoc, nsoc, ncwo, mspin, high_spin, occ_method",
-    FUNCTIONAL_CASES,
-)
-def test_cjck_symmetry_and_occupation_gradient(
-    ipnof, ista, no1, ndoc, nsoc, ncwo, mspin, high_spin, occ_method
-):
-    p = make_params(ipnof, ista, no1, ndoc, nsoc, ncwo, mspin, high_spin, occ_method)
+@pytest.mark.parametrize("ipnof, ista, no1, ndoc, nsoc, ncwo, occ_method", FUNCTIONAL_CASES)
+def test_cjck_symmetry_and_occupation_gradient(ipnof, ista, no1, ndoc, nsoc, ncwo, occ_method):
+    p = make_params(ipnof, ista, no1, ndoc, nsoc, ncwo, occ_method)
     rng = np.random.default_rng(123)
     if occ_method == "Trigonometric":
         x = rng.uniform(0.15, 0.55 if ipnof == 4 else 0.8, size=p.nv)
@@ -50,7 +45,7 @@ def test_cjck_symmetry_and_occupation_gradient(
         x = rng.normal(-3.0 if ipnof == 4 else -1.5, 0.6, size=p.nv)
 
     n, _ = pynof.ocupacion(
-        x, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.HighSpin, p.occ_method
+        x, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method
     )
     cj, ck = pynof.PNOFi_selector(n, p)
     np.testing.assert_allclose(cj, cj.T, atol=1e-14)
@@ -87,7 +82,7 @@ def test_compute_2rdm_traces_and_antisymmetry(ipnof):
     p = make_params(ipnof=ipnof, no1=0, ndoc=2, nsoc=0, ncwo=2)
     x = np.random.default_rng(5).uniform(0.15, 0.6, size=p.nv)
     n, _ = pynof.ocupacion_trigonometric(
-        x, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.HighSpin
+        x, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo
     )
 
     Daa, Dab = pynof.compute_2RDM(p, n)
@@ -118,34 +113,38 @@ def test_calce_matches_explicit_formula():
     assert E == pytest.approx(E_ref, abs=1e-12)
 
 
+@pytest.mark.parametrize("no1", [1, 2])
+def test_cjckd4_with_no1_positive_treats_active_strong_as_occupied(no1):
+    p = make_params(ipnof=4, no1=no1, ndoc=2, nsoc=0, ncwo=1)
+    n = np.zeros(p.nbf5)
+    n[:no1] = 1.0
+    n[no1 : p.nbeta] = [0.95, 0.90]
+    n[p.nalpha :] = [0.10, 0.05]
+    h = 1.0 - n
+
+    cj, ck = pynof.CJCKD4(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo)
+
+    # Los dos orbitales activos fuertes deben tratarse como ocupados, sin desplazarlos por NO1.
+    i, j = no1, no1 + 1
+    expected_cj_ji = 2.0 * (n[j] * n[i] - h[j] * h[i])
+    expected_ck_ji = n[j] * n[i] - h[j] * h[i] + np.sqrt(h[j] * h[i])
+    assert cj[j, i] == pytest.approx(expected_cj_ji, abs=1e-12)
+    assert ck[j, i] == pytest.approx(expected_ck_ji, abs=1e-12)
+
+
 # ---------------------------------------------------------------------------
 # Bugs conocidos en PNOF4
 # ---------------------------------------------------------------------------
-
-@pytest.mark.xfail(strict=True, reason="CJCKD4 divide en :ndoc/ndoc: en vez de :nbeta/nbeta:")
-def test_cjckd4_with_no1_positive_treats_active_strong_as_occupied():
-    p = make_params(ipnof=4, no1=1, ndoc=2, nsoc=0, ncwo=1)
-    n = np.array([1.0, 0.95, 0.90, 0.10, 0.05])
-    h = 1.0 - n
-
-    cj, ck = pynof.CJCKD4(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo, p.MSpin)
-
-    # El par (1, 2) es ocupado-ocupado: Delta_21 = h_2*h_1 y Pi_21 = -sqrt(h_2*h_1)
-    expected_cj_21 = 2.0 * (n[2] * n[1] - h[2] * h[1])
-    expected_ck_21 = n[2] * n[1] - h[2] * h[1] + np.sqrt(h[2] * h[1])
-    assert cj[2, 1] == pytest.approx(expected_cj_21, abs=1e-12)
-    assert ck[2, 1] == pytest.approx(expected_ck_21, abs=1e-12)
-
 
 @pytest.mark.xfail(strict=True, reason="CJCKD4 no implementa la rama S_F > 1 (SUMS > 1) de DoNOF")
 def test_cjckd4_sf_greater_than_one_keeps_delta_nonnegative():
     p = make_params(ipnof=4, no1=0, ndoc=4, nsoc=0, ncwo=1)
     x = np.full(4, 1.1)  # S_F ~ 1.59 > 1
     n, _ = pynof.ocupacion_trigonometric(
-        x, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.HighSpin
+        x, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo
     )
 
-    cj, _ = pynof.CJCKD4(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo, p.MSpin)
+    cj, _ = pynof.CJCKD4(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo)
     assert np.all(cj <= 2.0 * np.outer(n, n) + 1e-12)
 
 

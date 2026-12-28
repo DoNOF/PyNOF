@@ -41,24 +41,28 @@ def CJCKD4(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
     nbf5 = np.shape(n)[0]
 
     h = 1 - n
-    S_F = max(np.sum(h[:ndoc]), 1e-7)
+    h_occ = h[no1:nbeta]
+    n_vir = n[nbeta:]
+    S_F = max(np.sum(h_occ), 1e-7)
 
     T = (1 - S_F) / S_F
-    R = np.outer(h[:ndoc], n[ndoc:]) / S_F
+    R = np.outer(h_occ, n_vir) / S_F
 
     Delta = np.zeros((nbf5, nbf5))
-    Delta[:ndoc, :ndoc] = np.outer(h[:ndoc], h[:ndoc])
-    Delta[:ndoc, ndoc:] = (1 - S_F) / S_F * np.outer(h[:ndoc], n[ndoc:])
-    Delta[ndoc:, :ndoc] = (1 - S_F) / S_F * np.outer(n[ndoc:], h[:ndoc])
-    Delta[ndoc:, ndoc:] = np.outer(n[ndoc:], n[ndoc:])
+    Delta[no1:nbeta, no1:nbeta] = np.outer(h_occ, h_occ)
+    Delta[no1:nbeta, nbeta:] = T * np.outer(h_occ, n_vir)
+    Delta[nbeta:, no1:nbeta] = T * np.outer(n_vir, h_occ)
+    Delta[nbeta:, nbeta:] = np.outer(n_vir, n_vir)
 
     Pi = np.zeros((nbf5, nbf5))
-    Pi[:ndoc, :ndoc] = -np.sqrt(np.outer(h[:ndoc], h[:ndoc]))
-    Pi[:ndoc, ndoc:] = -np.sqrt(np.outer(h[:ndoc], n[ndoc:]) / S_F) * np.sqrt(np.subtract.outer(n[:ndoc], n[ndoc:]) + R)
-    Pi[ndoc:, :ndoc] = -np.sqrt(np.outer(n[ndoc:], h[:ndoc]) / S_F) * np.sqrt(
-        -np.subtract.outer(n[ndoc:], n[:ndoc]) + R.T
+    Pi[no1:nbeta, no1:nbeta] = -np.sqrt(np.outer(h_occ, h_occ))
+    Pi[no1:nbeta, nbeta:] = -np.sqrt(np.outer(h_occ, n_vir) / S_F) * np.sqrt(
+        np.subtract.outer(n[no1:nbeta], n_vir) + R
     )
-    Pi[ndoc:, ndoc:] = np.sqrt(np.outer(n[ndoc:], n[ndoc:]))
+    Pi[nbeta:, no1:nbeta] = -np.sqrt(np.outer(n_vir, h_occ) / S_F) * np.sqrt(
+        -np.subtract.outer(n_vir, n[no1:nbeta]) + R.T
+    )
+    Pi[nbeta:, nbeta:] = np.sqrt(np.outer(n_vir, n_vir))
 
     cj12 = 2 * (np.outer(n, n) - Delta)
     ck12 = np.outer(n, n) - Delta - Pi
@@ -101,45 +105,49 @@ def der_CJCKD4(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncw
 
     h = 1 - n
     dh_dgamma = -dn_dgamma
+    occ = slice(no1, nbeta)
+    vir = slice(nbeta, nbf5)
 
-    S_F = max(np.sum(h[:ndoc]), 1e-7)
+    S_F = max(np.sum(h[occ]), 1e-7)
     D_S_F = np.zeros(nv)
     for k in prange(nv):
-        D_S_F[k] = np.sum(dh_dgamma[:ndoc, k])
+        D_S_F[k] = np.sum(dh_dgamma[occ, k])
 
     T = (1 - S_F) / S_F
     D_T = np.zeros(nv)
     for k in prange(nv):
         D_T[k] = -D_S_F[k] / S_F**2
 
-    R = np.outer(h[:ndoc], n[ndoc:]) / S_F
-    D_R = np.zeros((ndoc, nbf5 - ndoc, nv))
+    R = np.outer(h[occ], n[vir]) / S_F
+    D_R = np.zeros((nbeta - no1, nbf5 - nbeta, nv))
     for k in prange(nv):
         D_R[:, :, k] = (
-            (np.outer(dh_dgamma[:ndoc, k], n[ndoc:]) + np.outer(h[:ndoc], dn_dgamma[ndoc:, k])) * S_F
-            - np.outer(h[:ndoc], n[ndoc:]) * D_S_F[k]
+            (np.outer(dh_dgamma[occ, k], n[vir]) + np.outer(h[occ], dn_dgamma[vir, k])) * S_F
+            - np.outer(h[occ], n[vir]) * D_S_F[k]
         ) / S_F**2
 
     D_Delta = np.zeros((nbf5, nbf5, nv))
     for k in prange(nv):
-        D_Delta[:ndoc, :ndoc, k] = np.outer(dh_dgamma[:ndoc, k], h[:ndoc])
-        D_Delta[:ndoc, ndoc:, k] = D_T[k] * np.outer(h[:ndoc], n[ndoc:]) + T * np.outer(dh_dgamma[:ndoc, k], n[ndoc:])
-        D_Delta[ndoc:, :ndoc, k] = T * np.outer(dn_dgamma[ndoc:, k], h[:ndoc])
-        D_Delta[ndoc:, ndoc:, k] = np.outer(dn_dgamma[ndoc:, k], n[ndoc:])
+        D_Delta[occ, occ, k] = np.outer(dh_dgamma[occ, k], h[occ])
+        D_Delta[occ, vir, k] = D_T[k] * np.outer(h[occ], n[vir]) + T * np.outer(
+            dh_dgamma[occ, k], n[vir]
+        )
+        D_Delta[vir, occ, k] = T * np.outer(dn_dgamma[vir, k], h[occ])
+        D_Delta[vir, vir, k] = np.outer(dn_dgamma[vir, k], n[vir])
 
     D_Pi = np.zeros((nbf5, nbf5, nv))
     for k in prange(nv):
-        D_Pi[:ndoc, :ndoc, k] = -np.outer(
-            1 / np.maximum(2 * np.sqrt(h[:ndoc]), 1e-7) * dh_dgamma[:ndoc, k], np.sqrt(h[:ndoc])
+        D_Pi[occ, occ, k] = -np.outer(
+            1 / np.maximum(2 * np.sqrt(h[occ]), 1e-7) * dh_dgamma[occ, k], np.sqrt(h[occ])
         )
-        D_Pi[:ndoc, ndoc:, k] = -(
-            1 / np.maximum(2 * np.sqrt(R), 1e-7) * D_R[:, :, k] * np.sqrt(np.subtract.outer(n[:ndoc], n[ndoc:]) + R)
+        D_Pi[occ, vir, k] = -(
+            1 / np.maximum(2 * np.sqrt(R), 1e-7) * D_R[:, :, k] * np.sqrt(np.subtract.outer(n[occ], n[vir]) + R)
             + np.sqrt(R)
-            * (np.subtract.outer(dn_dgamma[:ndoc, k], dn_dgamma[ndoc:, k]) + D_R[:, :, k])
-            / np.maximum(2 * np.sqrt(np.subtract.outer(n[:ndoc], n[ndoc:]) + R), 1e-7)
+            * (np.subtract.outer(dn_dgamma[occ, k], dn_dgamma[vir, k]) + D_R[:, :, k])
+            / np.maximum(2 * np.sqrt(np.subtract.outer(n[occ], n[vir]) + R), 1e-7)
         )
-        D_Pi[ndoc:, ndoc:, k] = np.outer(
-            1 / np.maximum(2 * np.sqrt(n[ndoc:]), 1e-7) * dn_dgamma[ndoc:, k], np.sqrt(n[ndoc:])
+        D_Pi[vir, vir, k] = np.outer(
+            1 / np.maximum(2 * np.sqrt(n[vir]), 1e-7) * dn_dgamma[vir, k], np.sqrt(n[vir])
         )
 
     Dcj12r = np.zeros((nbf5, nbf5, nv))
@@ -771,28 +779,29 @@ def ocupacion_softmax(x, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo):
     n = np.zeros((nbf5))
     dn_dx = np.zeros((nbf5, nv))
 
+    n[:no1] = 1.0
     n[no1 + ndoc : no1 + ndns] = 0.5  # (no1+ndoc,no1+ndns]
     exp_x = np.exp(x)
 
     for i in range(ndoc):
+        g = no1 + i
         ll = no1 + ndns + (ndoc - i - 1)
         ul = ll + ndoc * ncwo
         n_pi = n[ll:ul:ndoc]
 
         ll_x = (ndoc -i - 1)
         ul_x = ll_x + ndoc * ncwo
-        dn_g_dx_pi = dn_dx[i, ll_x:ul_x:ndoc]
+        dn_g_dx_pi = dn_dx[g, ll_x:ul_x:ndoc]
         dn_pi_dx_pi = dn_dx[ll:ul:ndoc, ll_x:ul_x:ndoc]
-        dn_pi_dx_g = dn_dx[ll:ul:ndoc, i]
 
         exp_x_pi = exp_x[ll_x:ul_x:ndoc]
 
         den = 1 + np.sum(exp_x_pi)
 
-        n[i] = 1 / den
+        n[g] = 1 / den
         n_pi[:] = exp_x_pi / den
 
-        dn_g_dx_pi[:] = -n[i] * n_pi
+        dn_g_dx_pi[:] = -n[g] * n_pi
         dn_pi_dx_pi[:, :] = -np.outer(n_pi, n_pi)
 
         for j in range(ncwo):

@@ -130,7 +130,7 @@ def _setup_lih_state(use_ri=False):
     C = pynof.orthonormalize(rng.normal(size=(p.nbf, p.nbf)), S)
     gamma = pynof.compute_gammas_trigonometric(p.ndoc, p.ncwo) + rng.uniform(0.0, 0.3, size=p.nv)
     n, _ = pynof.ocupacion_trigonometric(
-        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.HighSpin
+        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo
     )
     cj, ck = pynof.PNOFi_selector(n, p)
     return p, S, H, I, b_mnl, C, n, cj, ck
@@ -149,6 +149,42 @@ def test_lagrange2_matches_fock_closed_shell():
     E2 = np.trace(elag2[: p.nbf5, : p.nbf5]) + np.dot(n[: p.nbf5], np.diag(Hmat)[: p.nbf5])
     E1 = pynof.computeE_elec(H, C, n, elag1, p)
     assert E2 == pytest.approx(E1, abs=1e-11)
+
+
+
+@pytest.mark.parametrize("ipnof", [4, 5, 7, 8])
+def test_multiple_no1_energy_fock_and_lagrange_are_consistent(h2o_sto3g, ipnof):
+    d = h2o_sto3g
+    mol = make_h2o()
+    p = pynof.param(mol, "sto-3g")
+    p.RI = False
+    p.ipnof = ipnof
+    p.no1 = 3
+    p.ndoc = p.nbeta - p.no1
+    p.ndns = p.ndoc + p.nsoc
+    p.set_ncwo(-1)
+
+    gamma = np.random.default_rng(103).uniform(0.15, 0.55, size=p.nv)
+    n, _ = pynof.ocupacion_trigonometric(
+        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo
+    )
+    cj, ck = pynof.PNOFi_selector(n, p)
+    J, K = pynof.computeJKj(d.C, d.I, d.b_mnl, p)
+    J_MO, K_MO, H_core = pynof.computeJKH_MO(d.C, d.H, d.I, d.b_mnl, p)
+
+    E_direct = pynof.calce(n, cj.copy(), ck.copy(), J_MO, K_MO, H_core, p)
+    F = pynof.computeF_RC_CPU(J, K, n, d.H, cj.copy(), ck.copy(), p)
+    np.testing.assert_allclose(
+        F[1 : p.no1], np.broadcast_to(F[0], (p.no1 - 1, p.nbf, p.nbf)), atol=1e-12
+    )
+
+    E_rc, elag_rc, _, _ = pynof.ENERGY1r(d.C, n, d.H, d.I, d.b_mnl, cj.copy(), ck.copy(), p)
+    elag_2, Hmat = pynof.computeLagrange2(n, cj.copy(), ck.copy(), d.C, d.H, d.I, d.b_mnl, p)
+    E_2 = np.trace(elag_2[: p.nbf5, : p.nbf5]) + np.dot(n, np.diag(Hmat))
+
+    assert E_rc == pytest.approx(E_direct, abs=1e-10)
+    assert E_2 == pytest.approx(E_direct, abs=1e-10)
+    np.testing.assert_allclose(elag_rc, elag_2, atol=1e-10)
 
 
 @pytest.mark.parametrize("use_ri", [False, True])
@@ -185,36 +221,10 @@ def test_order_subspaces_preserves_energy_and_orthonormality():
 # Bugs conocidos en utilidades
 # ---------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="computeLagrange2 solo implementa MSpin == 0")
-def test_energy1r_high_spin_no1_zero_matches_fock():
-    mol = make_c_triplet()
-    p = pynof.param(mol, "sto-3g")
-    p.HighSpin = True
-    p.MSpin = 1
-    p.RI = False
-
-    S, _, _, H, I, b_mnl, _ = pynof.compute_integrals(p.wfn, mol, p)
-    C = pynof.orthonormalize(np.random.default_rng(8).normal(size=(p.nbf, p.nbf)), S)
-    n = np.array([0.98, 0.96, 1.0, 1.0, 0.04])[: p.nbf5]
-    n = np.pad(n, (0, max(0, p.nbf5 - n.size)))
-    cj, ck = pynof.PNOFi_selector(n, p)
-
-    E_1r, elag_1r, _, _ = pynof.ENERGY1r(C, n, H, I, b_mnl, cj.copy(), ck.copy(), p)
-    J, K = pynof.computeJKj(C, I, b_mnl, p)
-    F = pynof.computeF_RO_CPU(J, K, n, H, cj.copy(), ck.copy(), p)
-    elag_ref = pynof.computeLagrange(F, C, p)
-    E_ref = pynof.computeE_elec(H, C, n, elag_ref, p)
-
-    assert E_1r == pytest.approx(E_ref, abs=1e-10)
-    np.testing.assert_allclose(elag_1r, elag_ref, atol=1e-10)
-
-
 @pytest.mark.xfail(strict=True, reason="JKalpha_HF_Full_jit omite la diagonal en sus bucles")
 def test_jkalpha_hf_full_jit_includes_diagonal():
     mol = make_c_triplet()
     p = pynof.param(mol, "sto-3g")
-    p.HighSpin = True
-    p.MSpin = 1
     p.RI = False
 
     S, _, _, _, I, _, _ = pynof.compute_integrals(p.wfn, mol, p)
