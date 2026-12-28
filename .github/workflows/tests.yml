@@ -1,0 +1,57 @@
+name: Tests
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Miniconda with Psi4
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          auto-update-conda: false
+          python-version: "3.12"
+          channels: conda-forge
+          channel-priority: strict
+          mamba-version: "*"
+          activate-environment: pynof-ci
+          use-mamba: true
+
+      - name: Install dependencies
+        run: |
+          mamba install -y -n pynof-ci \
+            "numpy<2.3" \
+            scipy \
+            numba \
+            psi4 \
+            pytest
+
+      - name: Install PyNOF (editable, no extra deps)
+        run: |
+          pip install --no-deps -e .
+
+      - name: Run pytest suite
+        env:
+          OMP_NUM_THREADS: "2"
+          NUMBA_NUM_THREADS: "2"
+        run: |
+          pytest -v

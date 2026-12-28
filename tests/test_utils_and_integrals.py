@@ -1,0 +1,225 @@
+"""Pruebas para parametros, integrales, tensores JK, Lagrangiano y rotaciones orbitales."""
+
+import numpy as np
+import pytest
+
+import pynof
+from conftest import finite_diff_gradient, make_c_triplet, make_h2o, make_lih
+
+
+# ---------------------------------------------------------------------------
+# Parametros (clase param)
+# ---------------------------------------------------------------------------
+
+def test_param_invariants_and_set_ncwo():
+    mol = make_h2o()
+    p = pynof.param(mol, "sto-3g")
+
+    assert p.nbf5 == p.no1 + p.ndoc * (1 + p.ncwo) + p.nsoc
+    assert p.no0 == p.nbf - p.nbf5
+    assert p.nv == p.ndoc * p.ncwo
+    assert p.nvar == p.nbf * (p.nbf - 1) // 2 - p.no0 * (p.no0 - 1) // 2
+
+    p.set_ncwo(1)
+    assert p.ncwo == 1
+    assert p.nv == p.ndoc
+    assert p.nbf5 == p.no1 + 2 * p.ndoc + p.nsoc
+    assert p.no0 == p.nbf - p.nbf5
+
+
+def test_param_remove_no1_trigonometric():
+    mol = make_h2o()
+    p = pynof.param(mol, "sto-3g")
+    p.no1 = 1
+    p.ndoc = p.nbeta - p.no1
+    p.ndns = p.ndoc + p.nsoc
+    p.set_ncwo(-1)
+
+    gamma_0 = pynof.compute_gammas_trigonometric(p.ndoc, p.ncwo)
+    gamma_new = p.remove_no1(gamma_0)
+
+    assert p.no1 == 0
+    assert p.ndoc == p.nbeta
+    assert gamma_new.size == gamma_0.size + 1
+
+
+# ---------------------------------------------------------------------------
+# Integrales, JK, ortonormalizacion y rotaciones orbitales
+# ---------------------------------------------------------------------------
+
+def test_integral_symmetries(h2o_sto3g):
+    d = h2o_sto3g
+    np.testing.assert_allclose(d.S, d.S.T, atol=1e-12)
+    np.testing.assert_allclose(d.H, d.H.T, atol=1e-12)
+    np.testing.assert_allclose(d.H, d.T + d.V, atol=1e-12)
+    assert d.Dipole.shape == (3, d.p_full.nbf, d.p_full.nbf)
+
+    # Simetria permutacional de ERIs (mn|sl)
+    np.testing.assert_allclose(d.I, np.transpose(d.I, (1, 0, 2, 3)), atol=1e-12)
+    np.testing.assert_allclose(d.I, np.transpose(d.I, (2, 3, 0, 1)), atol=1e-12)
+
+
+def test_jk_implementations_match_jit(h2o_sto3g):
+    d = h2o_sto3g
+    pf, pr = d.p_full, d.p_ri
+
+    # Full vs Full_jit
+    J_f, K_f = pynof.JKj_Full(d.C, d.I, pf)
+    J_fj, K_fj = pynof.JKj_Full_jit(d.C, d.I, pf.nbf, pf.nbf5)
+    np.testing.assert_allclose(J_fj, J_f, atol=1e-11)
+    np.testing.assert_allclose(K_fj, K_f, atol=1e-11)
+
+    # RI vs RI_jit
+    J_r, K_r = pynof.JKj_RI(d.C, d.b_mnl, pr)
+    J_rj, K_rj = pynof.JKj_RI_jit(d.C, d.b_mnl, pr.nbf, pr.nbf5, pr.nbfaux)
+    np.testing.assert_allclose(J_rj, J_r, atol=1e-11)
+    np.testing.assert_allclose(K_rj, K_r, atol=1e-11)
+
+    # JKH en base MO (Full y RI)
+    Jmo_f, Kmo_f, Hc_f = pynof.JKH_MO_Full(d.C, d.H, d.I, pf)
+    Jmo_fj, Kmo_fj, Hc_fj = pynof.JKH_MO_Full_jit(d.C, d.H, d.I, pf.nbf, pf.nbf5)
+    np.testing.assert_allclose(Jmo_fj, Jmo_f, atol=1e-11)
+    np.testing.assert_allclose(Kmo_fj, Kmo_f, atol=1e-11)
+    np.testing.assert_allclose(Hc_fj, Hc_f, atol=1e-11)
+
+    Jmo_r, Kmo_r, Hc_r = pynof.JKH_MO_RI(d.C, d.H, d.b_mnl, pr)
+    Jmo_rj, Kmo_rj, Hc_rj = pynof.JKH_MO_RI_jit(d.C, d.H, d.b_mnl, pr.nbf, pr.nbf5, pr.nbfaux)
+    np.testing.assert_allclose(Jmo_rj, Jmo_r, atol=1e-11)
+    np.testing.assert_allclose(Kmo_rj, Kmo_r, atol=1e-11)
+    np.testing.assert_allclose(Hc_rj, Hc_r, atol=1e-11)
+
+
+def test_orthonormalize_and_rotate_orbital(h2o_sto3g):
+    d = h2o_sto3g
+    nbf, nvar = d.p_full.nbf, d.p_full.nvar
+
+    np.testing.assert_allclose(d.C.T @ d.S @ d.C, np.eye(nbf), atol=1e-10)
+    np.testing.assert_allclose(pynof.rotate_orbital(np.zeros(nvar), d.C, d.p_full), d.C, atol=1e-12)
+
+    y = np.random.default_rng(77).normal(0.0, 0.2, size=nvar)
+    C_rot = pynof.rotate_orbital(y, d.C, d.p_full)
+    np.testing.assert_allclose(C_rot.T @ d.S @ C_rot, np.eye(nbf), atol=1e-10)
+
+
+def test_check_ortho_fixes_sign_of_all_orbitals(h2o_sto3g):
+    # Regresion corregida en commit d0eb967: el ajuste de signo debe cubrir todos los MOs
+    d = h2o_sto3g
+    C = d.C.copy()
+    for j in range(d.p_full.nbf):
+        idx = np.argmax(np.abs(C[:, j]))
+        if C[idx, j] > 0:
+            C[:, j] *= -1.0
+
+    C_out = pynof.check_ortho(C, d.S, d.p_full)
+
+    for j in range(d.p_full.nbf):
+        idx = np.argmax(np.abs(C_out[:, j]))
+        assert C_out[idx, j] > 0.0
+
+
+# ---------------------------------------------------------------------------
+# Lagrangiano, gradiente orbital y ordenamiento de subespacios (LiH/sto-3g)
+# ---------------------------------------------------------------------------
+
+def _setup_lih_state(use_ri=False):
+    mol = make_lih()
+    p = pynof.param(mol, "sto-3g")
+    p.RI = use_ri
+    S, _, _, H, I, b_mnl, _ = pynof.compute_integrals(p.wfn, mol, p)
+    rng = np.random.default_rng(4)
+    C = pynof.orthonormalize(rng.normal(size=(p.nbf, p.nbf)), S)
+    gamma = pynof.compute_gammas_trigonometric(p.ndoc, p.ncwo) + rng.uniform(0.0, 0.3, size=p.nv)
+    n, _ = pynof.ocupacion_trigonometric(
+        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.HighSpin
+    )
+    cj, ck = pynof.PNOFi_selector(n, p)
+    return p, S, H, I, b_mnl, C, n, cj, ck
+
+
+def test_lagrange2_matches_fock_closed_shell():
+    p, _, H, I, b_mnl, C, n, cj, ck = _setup_lih_state(use_ri=False)
+
+    elag2, Hmat = pynof.computeLagrange2(n, cj.copy(), ck.copy(), C, H, I, b_mnl, p)
+    J, K = pynof.computeJKj(C, I, b_mnl, p)
+    F = pynof.computeF_RC_CPU(J, K, n, H, cj.copy(), ck.copy(), p)
+    elag1 = pynof.computeLagrange(F, C, p)
+
+    np.testing.assert_allclose(elag2, elag1, atol=1e-11)
+
+    E2 = np.trace(elag2[: p.nbf5, : p.nbf5]) + np.dot(n[: p.nbf5], np.diag(Hmat)[: p.nbf5])
+    E1 = pynof.computeE_elec(H, C, n, elag1, p)
+    assert E2 == pytest.approx(E1, abs=1e-11)
+
+
+@pytest.mark.parametrize("use_ri", [False, True])
+def test_orbital_gradient_matches_finite_differences(use_ri):
+    p, _, H, I, b_mnl, C, n, cj, ck = _setup_lih_state(use_ri=use_ri)
+    y0 = np.zeros(p.nvar)
+
+    g_an = pynof.calcorbg(y0, n, cj.copy(), ck.copy(), C, H, I, b_mnl, p)
+    _, g_eg = pynof.calcorbeg(y0, n, cj.copy(), ck.copy(), C, H, I, b_mnl, p)
+    np.testing.assert_allclose(g_eg, g_an, atol=1e-11)
+
+    g_fd = finite_diff_gradient(
+        lambda y: pynof.calcorbe(y, n, cj.copy(), ck.copy(), C, H, I, b_mnl, p),
+        y0,
+        eps=1e-6,
+    )
+    np.testing.assert_allclose(g_an, g_fd, atol=1e-5, rtol=1e-4)
+
+
+def test_order_subspaces_preserves_energy_and_orthonormality():
+    p, S, H, I, b_mnl, C, n, cj, ck = _setup_lih_state(use_ri=False)
+
+    E_before, elag, _, _ = pynof.ENERGY1r(C, n, H, I, b_mnl, cj.copy(), ck.copy(), p)
+    C_ord, n_ord, elag_ord = pynof.order_subspaces(C, n, elag, H, I, b_mnl, p)
+    cj_o, ck_o = pynof.PNOFi_selector(n_ord, p)
+    E_after, _, _, _ = pynof.ENERGY1r(C_ord, n_ord, H, I, b_mnl, cj_o.copy(), ck_o.copy(), p)
+
+    assert E_after == pytest.approx(E_before, abs=1e-11)
+    np.testing.assert_allclose(C_ord.T @ S @ C_ord, np.eye(p.nbf), atol=1e-10)
+    assert np.all(np.diff(np.diag(elag_ord)[p.no1 : p.nbeta]) >= -1e-12)
+
+
+# ---------------------------------------------------------------------------
+# Bugs conocidos en utilidades
+# ---------------------------------------------------------------------------
+
+@pytest.mark.xfail(strict=True, reason="computeLagrange2 solo implementa MSpin == 0")
+def test_energy1r_high_spin_no1_zero_matches_fock():
+    mol = make_c_triplet()
+    p = pynof.param(mol, "sto-3g")
+    p.HighSpin = True
+    p.MSpin = 1
+    p.RI = False
+
+    S, _, _, H, I, b_mnl, _ = pynof.compute_integrals(p.wfn, mol, p)
+    C = pynof.orthonormalize(np.random.default_rng(8).normal(size=(p.nbf, p.nbf)), S)
+    n = np.array([0.98, 0.96, 1.0, 1.0, 0.04])[: p.nbf5]
+    n = np.pad(n, (0, max(0, p.nbf5 - n.size)))
+    cj, ck = pynof.PNOFi_selector(n, p)
+
+    E_1r, elag_1r, _, _ = pynof.ENERGY1r(C, n, H, I, b_mnl, cj.copy(), ck.copy(), p)
+    J, K = pynof.computeJKj(C, I, b_mnl, p)
+    F = pynof.computeF_RO_CPU(J, K, n, H, cj.copy(), ck.copy(), p)
+    elag_ref = pynof.computeLagrange(F, C, p)
+    E_ref = pynof.computeE_elec(H, C, n, elag_ref, p)
+
+    assert E_1r == pytest.approx(E_ref, abs=1e-10)
+    np.testing.assert_allclose(elag_1r, elag_ref, atol=1e-10)
+
+
+@pytest.mark.xfail(strict=True, reason="JKalpha_HF_Full_jit omite la diagonal en sus bucles")
+def test_jkalpha_hf_full_jit_includes_diagonal():
+    mol = make_c_triplet()
+    p = pynof.param(mol, "sto-3g")
+    p.HighSpin = True
+    p.MSpin = 1
+    p.RI = False
+
+    S, _, _, _, I, _, _ = pynof.compute_integrals(p.wfn, mol, p)
+    C = pynof.orthonormalize(np.random.default_rng(9).normal(size=(p.nbf, p.nbf)), S)
+
+    D_jit, _, _ = pynof.JKalpha_HF_Full_jit(C, I, p.nbeta, p.nalpha, p.nbf, p.nbf5)
+    D_ref = C[:, p.nbeta : p.nalpha] @ C[:, p.nbeta : p.nalpha].T
+    np.testing.assert_allclose(D_jit, D_ref, atol=1e-12)

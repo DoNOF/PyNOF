@@ -1,0 +1,113 @@
+"""Pruebas de integracion extremo a extremo para PyNOF."""
+
+import numpy as np
+import pytest
+
+import pynof
+from conftest import make_h2, make_lih
+
+
+BOHR_PER_ANGSTROM = 1.0 / 0.529177210903
+
+
+def _run_h2(basis="sto-3g", ipnof=8, occ_method="Trigonometric", orb_method="ID", ri=False, gradients=False, **opts):
+    mol = make_h2(opts.pop("r", 0.74))
+    p = pynof.param(mol, basis)
+    p.ipnof = ipnof
+    p.occ_method = occ_method
+    p.orb_method = orb_method
+    p.RI = ri
+    for key, value in opts.items():
+        setattr(p, key, value)
+    return mol, p, pynof.compute_energy(mol, p, gradients=gradients, printmode=False)
+
+
+@pytest.mark.parametrize("ipnof", [4, 5, 7, 8])
+def test_h2_sto3g_trig_and_softmax_converge_to_same_energy(workdir, ipnof):
+    mol_t, p_t, (E_trig, C_trig, n_trig, _) = _run_h2(
+        ipnof=ipnof, occ_method="Trigonometric", title=f"h2_p{ipnof}_trig"
+    )
+    _, _, (E_sm, _, n_sm, _) = _run_h2(
+        ipnof=ipnof, occ_method="Softmax", title=f"h2_p{ipnof}_sm"
+    )
+
+    # Energia esperada de H2/sto-3g a 0.74 A: entre HF (~ -1.117 Ha) y FCI (~ -1.137 Ha)
+    assert -1.15 < E_trig < -1.11
+    assert n_trig.sum() == pytest.approx(1.0, abs=1e-10)
+    assert np.all((n_trig >= -1e-12) & (n_trig <= 1.0 + 1e-12))
+
+    S, *_ = pynof.compute_integrals(p_t.wfn, mol_t, p_t)
+    np.testing.assert_allclose(C_trig.T @ S @ C_trig, np.eye(p_t.nbf), atol=1e-6)
+
+    assert E_sm == pytest.approx(E_trig, abs=1e-5)
+    np.testing.assert_allclose(n_sm, n_trig, atol=1e-3)
+
+
+def test_h2_id_vs_adam_restart_and_fchk(workdir):
+    _, _, (E_id, C_id, n_id, fmiug0_id) = _run_h2(
+        ipnof=8, occ_method="Softmax", orb_method="ID", title="h2_id"
+    )
+    _, _, (E_adam, _, n_adam, _) = _run_h2(
+        ipnof=8, occ_method="Softmax", orb_method="ADAM", title="h2_adam"
+    )
+
+    assert E_id == pytest.approx(E_adam, abs=1e-5)
+    np.testing.assert_allclose(n_id, n_adam, atol=1e-3)
+
+    # Restart a partir de la solucion ID
+    mol = make_h2()
+    p_rst = pynof.param(mol, "sto-3g")
+    p_rst.ipnof = 8
+    p_rst.occ_method = "Softmax"
+    p_rst.orb_method = "ID"
+    p_rst.title = "h2_rst"
+    E_rst, _, _, _ = pynof.compute_energy(
+        mol, p_rst, C=C_id, n=n_id, fmiug0=fmiug0_id, printmode=False
+    )
+    assert E_rst == pytest.approx(E_id, abs=1e-6)
+
+    # Contenido y salto de linea final del archivo .fchk (nbf5 = 2, no multiplo de 5)
+    fchk = (workdir / "h2_id.fchk").read_text()
+    assert "Total Energy" in fchk
+    assert "Alpha MO coefficients" in fchk
+    assert "Natural orbital occupancies" in fchk
+    assert fchk.endswith("\n")
+
+
+def test_h2_ccpvdz_ri_matches_full(workdir):
+    _, _, (E_full, _, _, _) = _run_h2(basis="cc-pvdz", ri=False, title="h2_full")
+    _, _, (E_ri, _, _, _) = _run_h2(basis="cc-pvdz", ri=True, title="h2_ri")
+    assert E_ri == pytest.approx(E_full, abs=5e-4)
+
+
+def test_lih_frozen_core_trigonometric(workdir):
+    mol = make_lih()
+    p = pynof.param(mol, "sto-3g")
+    p.no1 = 1
+    p.ndoc = p.nbeta - p.no1
+    p.ndns = p.ndoc + p.nsoc
+    p.set_ncwo(-1)
+    p.ipnof = 8
+    p.occ_method = "Trigonometric"
+    p.orb_method = "ID"
+
+    E, _, n, _ = pynof.compute_energy(mol, p, printmode=False)
+
+    assert np.isfinite(E)
+    assert n[0] == pytest.approx(1.0, abs=1e-12)
+    assert n.sum() == pytest.approx(p.ne / 2.0, abs=1e-10)
+    assert E < -7.8
+
+
+@pytest.mark.parametrize("use_ri", [False, True])
+def test_h2_analytical_nuclear_gradient_matches_fd(workdir, use_ri):
+    r0, dr = 0.74, 1e-4  # Angstrom
+    opts = dict(ri=use_ri, threshl=1e-6)
+
+    _, _, (_, _, _, _, grad) = _run_h2(r=r0, gradients=True, title="h2_g0", **opts)
+    _, _, (E_plus, _, _, _) = _run_h2(r=r0 + dr, title="h2_gp", **opts)
+    _, _, (E_minus, _, _, _) = _run_h2(r=r0 - dr, title="h2_gm", **opts)
+
+    grad_z2_analytic = grad[5]  # componente z del segundo H
+    grad_z2_fd = (E_plus - E_minus) / (2.0 * dr * BOHR_PER_ANGSTROM)
+    assert grad_z2_analytic == pytest.approx(grad_z2_fd, abs=5e-4)
