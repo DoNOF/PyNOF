@@ -15,7 +15,7 @@ def hfidr(C, H, I, b_mnl, E_nuc, p, printmode):
 
     cj12 = 2 * np.einsum("i,j->ij", n, n)
     ck12 = np.einsum("i,j->ij", n, n)
-    if p.MSpin == 0 and p.nsoc > 1:
+    if p.nsoc > 1:
         ck12[p.nbeta : p.nalpha, p.nbeta : p.nalpha] = 2 * np.einsum(
             "i,j->ij", n[p.nbeta : p.nalpha], n[p.nbeta : p.nalpha]
         )
@@ -91,7 +91,7 @@ def occoptr(gamma, C, H, I, b_mnl, p):
         nit = res.nit
         success = res.success
 
-    n, dR = pynof.ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.HighSpin, p.occ_method)
+    n, dR = pynof.ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method)
     cj12, ck12 = pynof.PNOFi_selector(n, p)
 
     return E, nit, success, gamma, n, cj12, ck12
@@ -162,7 +162,7 @@ def orbopt_rotations(gamma, C, H, I, b_mnl, p):
     y = np.zeros((p.nvar))
 
     n, dn_dgamma = pynof.ocupacion(
-        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.HighSpin, p.occ_method
+        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method
     )
     cj12, ck12 = pynof.PNOFi_selector(n, p)
 
@@ -200,7 +200,7 @@ def orbopt_rotations(gamma, C, H, I, b_mnl, p):
 def orbopt_adam(gamma, C, H, I, b_mnl, p):
 
     n, dn_dgamma = pynof.ocupacion(
-        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.HighSpin, p.occ_method
+        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method
     )
     cj12, ck12 = pynof.PNOFi_selector(n, p)
     y = np.zeros((p.nvar))
@@ -286,6 +286,6 @@ def comb(gamma, C, H, I, b_mnl, p):
     gamma = x[p.nvar :]
     C = pynof.rotate_orbital(y, C, p)
 
-    n, dR = pynof.ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.HighSpin, p.occ_method)
+    n, dR = pynof.ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method)
 
     return E, C, gamma, n, grad, res.nit, res.success

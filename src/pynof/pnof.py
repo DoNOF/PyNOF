@@ -12,7 +12,7 @@ except:
 
 # CJCKD4
 # @njit(parallel=True, cache=True)
-def CJCKD4(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo, MSpin):
+def CJCKD4(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
     """PNOF4 coefficients C^J and C^K that multiply J and K integrals
 
     E = 2\sum_p n_pH_p + \sum_{pq}' C^J_{pq}J_{qp} - \sum_{pq}' C^K_{pq}K_{qp}
@@ -153,7 +153,7 @@ def der_CJCKD4(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncw
 
 # CJCKD5
 @njit(parallel=True, cache=True)
-def CJCKD5(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo, MSpin):
+def CJCKD5(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
     """PNOF5 coefficients C^J and C^K that multiply J and K integrals
 
     E = 2\sum_p n_pH_p + \sum_{pq} C^J_{pq}J_{qp} - \sum_{pq} C^K_{pq}K_{qp}
@@ -177,7 +177,7 @@ def CJCKD5(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo, MSpin):
 
     # Intrapair Electron Correlation
 
-    if MSpin == 0 and nsoc > 1:
+    if nsoc > 1:
         ck12[nbeta:nalpha, nbeta:nalpha] = 2 * np.outer(n[nbeta:nalpha], n[nbeta:nalpha])
 
     for l in prange(ndoc):
@@ -246,7 +246,7 @@ def der_CJCKD5(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncw
 
 # CJCKD7
 @njit(parallel=True, cache=True)
-def CJCKD7(n, ista, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo, MSpin):
+def CJCKD7(n, ista, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
     """PNOF7 coefficients C^J and C^K that multiply J and K integrals"""
 
     if ista == 0:
@@ -263,7 +263,7 @@ def CJCKD7(n, ista, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo, MSpin):
 
     # Intrapair Electron Correlation
 
-    if MSpin == 0 and nsoc > 1:
+    if nsoc > 1:
         ck12[nbeta:nalpha, nbeta:nalpha] = 2 * np.outer(n[nbeta:nalpha], n[nbeta:nalpha])
 
     for l in prange(ndoc):
@@ -348,7 +348,7 @@ def der_CJCKD7(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncw
 
 # CJCKD8
 @njit(parallel=True, cache=True)
-def CJCKD8(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo, MSpin):
+def CJCKD8(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
     """GNOF coefficients C^J and C^K that multiply J and K integrals"""
 
     h_cut = 0.02 * np.sqrt(2.0)
@@ -386,14 +386,14 @@ def CJCKD8(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo, MSpin):
 
     # Intrapair Electron Correlation
 
-    if MSpin == 0 and nsoc > 0:
+    if nsoc > 0:
         half = np.zeros((nsoc)) + 0.5
         ck12[no1:nbeta, nbeta:nalpha] += 0.5 * np.outer(fi[no1:nbeta], half)
         ck12[nbeta:nalpha, no1:nbeta] += 0.5 * np.outer(half, fi[no1:nbeta])
         ck12[nbeta:nalpha, nalpha:] += np.outer(half, fi[nalpha:])
         ck12[nalpha:, nbeta:nalpha] += np.outer(fi[nalpha:], half)
 
-    if MSpin == 0 and nsoc > 1:  # then
+    if nsoc > 1:  # then
         ck12[nbeta:nalpha, nbeta:nalpha] = 0.5
 
     ck12[no1:nbeta, nalpha:] += np.outer(n_d12[no1:nbeta], n_d12[nalpha:]) - np.outer(n_d[no1:nbeta], n_d[nalpha:])
@@ -423,7 +423,7 @@ def CJCKD8(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo, MSpin):
 
 
 @njit(parallel=True, cache=True)
-def der_CJCKD8(n, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncwo, MSpin, nsoc):
+def der_CJCKD8(n, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncwo, nsoc):
 
     h_cut = 0.02 * np.sqrt(2.0)
     n_d = np.zeros((len(n)))
@@ -477,12 +477,12 @@ def der_CJCKD8(n, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncwo, MSp
         Dck12r[i, no1:nbeta, :] += np.outer(fi[no1:nbeta], dfi_dgamma[i, :])
         Dck12r[i, nalpha:nbf5, :] += np.outer(fi[nalpha:nbf5], dfi_dgamma[i, :])
 
-    if MSpin == 0 and nsoc > 0:
+    if nsoc > 0:
         for i in prange(nbeta, nalpha):
             Dck12r[no1:nbeta, i, :] += 0.5 * dfi_dgamma[no1:nbeta, :] * 0.5
             Dck12r[nalpha:nbf5, i, :] += dfi_dgamma[nalpha:nbf5, :] * 0.5
 
-    if MSpin == 0 and nsoc > 1:
+    if nsoc > 1:
         Dck12r[nbeta:nalpha, nbeta:nalpha, :] = 0.0
 
     for i in prange(nalpha, nbf5):
@@ -656,13 +656,13 @@ def compute_2RDM(pp, n):
 
 def PNOFi_selector(n, p):
     if p.ipnof == 4:
-        cj12, ck12 = CJCKD4(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo, p.MSpin)
+        cj12, ck12 = CJCKD4(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo)
     if p.ipnof == 5:
-        cj12, ck12 = CJCKD5(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo, p.MSpin)
+        cj12, ck12 = CJCKD5(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo)
     if p.ipnof == 7:
-        cj12, ck12 = CJCKD7(n, p.ista, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo, p.MSpin)
+        cj12, ck12 = CJCKD7(n, p.ista, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo)
     if p.ipnof == 8:
-        cj12, ck12 = CJCKD8(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo, p.MSpin)
+        cj12, ck12 = CJCKD8(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo)
 
     return cj12, ck12
 
@@ -682,27 +682,27 @@ def der_PNOFi_selector(n, dn_dgamma, p):
         )
     if p.ipnof == 8:
         Dcj12r, Dck12r = der_CJCKD8(
-            n, dn_dgamma, p.no1, p.ndoc, p.nalpha, p.nbeta, p.nv, p.nbf5, p.ndns, p.ncwo, p.MSpin, p.nsoc
+            n, dn_dgamma, p.no1, p.ndoc, p.nalpha, p.nbeta, p.nv, p.nbf5, p.ndns, p.ncwo, p.nsoc
         )
 
     return Dcj12r, Dck12r
 
 
 # @njit(cache=True)
-def ocupacion(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo, HighSpin, occ_method):
+def ocupacion(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo, occ_method):
     """Code to get occupation numbers from parameters according to the choosen encoding"""
 
     if occ_method == "Trigonometric":
-        n, dn_dgamma = ocupacion_trigonometric(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo, HighSpin)
+        n, dn_dgamma = ocupacion_trigonometric(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo)
     elif occ_method == "Softmax":
-        n, dn_dgamma = ocupacion_softmax(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo, HighSpin)
+        n, dn_dgamma = ocupacion_softmax(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo)
     elif occ_method == "EBI":
         n, dn_dgamma = ocupacion_ebi(gamma, ndoc)
     return n, dn_dgamma
 
 
 @njit(cache=True)
-def ocupacion_trigonometric(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo, HighSpin):
+def ocupacion_trigonometric(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo):
     """Transform gammas to n according to the trigonometric
     parameterization of the occupation numbers"""
 
@@ -718,11 +718,7 @@ def ocupacion_trigonometric(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo, High
         # dn_g/dgamma_g
         dn_dgamma[no1 + i, i] = dni_dgammai[no1 + i]
 
-    if not HighSpin:
-        n[no1 + ndoc : no1 + ndns] = 0.5  # (no1+ndoc,no1+ndns]
-    elif HighSpin:
-        n[no1 + ndoc : no1 + ndns] = 1.0  # (no1+ndoc,no1+ndns]
-
+    n[no1 + ndoc : no1 + ndns] = 0.5  # (no1+ndoc,no1+ndns]
     h = 1 - n
     for i in range(ndoc):
         ll_n = no1 + ndns + (ndoc - i - 1)
@@ -768,18 +764,14 @@ def ocupacion_trigonometric(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo, High
 
 
 @njit(cache=True)
-def ocupacion_softmax(x, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo, HighSpin):
+def ocupacion_softmax(x, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo):
     """Transform gammas to n according to the softmax
     parameterization of the occupation numbers"""
 
     n = np.zeros((nbf5))
     dn_dx = np.zeros((nbf5, nv))
 
-    if not HighSpin:
-        n[no1 + ndoc : no1 + ndns] = 0.5  # (no1+ndoc,no1+ndns]
-    elif HighSpin:
-        n[no1 + ndoc : no1 + ndns] = 1.0  # (no1+ndoc,no1+ndns]
-
+    n[no1 + ndoc : no1 + ndns] = 0.5  # (no1+ndoc,no1+ndns]
     exp_x = np.exp(x)
 
     for i in range(ndoc):
@@ -906,94 +898,25 @@ def calce(n, cj12, ck12, J_MO, K_MO, H_core, p):
 
     E = 0
 
-    if p.MSpin == 0:
+    # 2H + J
+    E = E + 2 * np.einsum("i,i", n, H_core, optimize=True)
+    E = E + np.einsum("i,i", n[: p.nbeta], np.diagonal(J_MO)[: p.nbeta], optimize=True)
+    E = E + np.einsum("i,i", n[p.nalpha : p.nbf5], np.diagonal(J_MO)[p.nalpha : p.nbf5], optimize=True)
 
-        # 2H + J
-        E = E + 2 * np.einsum("i,i", n, H_core, optimize=True)
-        E = E + np.einsum("i,i", n[: p.nbeta], np.diagonal(J_MO)[: p.nbeta], optimize=True)
-        E = E + np.einsum("i,i", n[p.nalpha : p.nbf5], np.diagonal(J_MO)[p.nalpha : p.nbf5], optimize=True)
+    # C^J JMO
+    np.fill_diagonal(cj12, 0)  # Remove diag.
+    E = E + np.einsum("ij,ji->", cj12, J_MO, optimize=True)  # sum_ij
 
-        # C^J JMO
-        np.fill_diagonal(cj12, 0)  # Remove diag.
-        E = E + np.einsum("ij,ji->", cj12, J_MO, optimize=True)  # sum_ij
-
-        # C^K KMO
-        np.fill_diagonal(ck12, 0)  # Remove diag.
-        E = E - np.einsum("ij,ji->", ck12, K_MO, optimize=True)  # sum_ij
-
-    elif not p.MSpin == 0:
-        E = 0
-
-        # 2H + J
-        E = E + np.einsum(
-            "i,i", n[: p.nbeta], 2 * H_core[: p.nbeta] + np.diagonal(J_MO)[: p.nbeta], optimize=True
-        )  # [0,Nbeta]
-        E = E + np.einsum("i,i", n[p.nbeta : p.nalpha], 2 * H_core[p.nbeta : p.nalpha], optimize=True)  # (Nbeta,Nalpha]
-        E = E + np.einsum(
-            "i,i",
-            n[p.nalpha : p.nbf5],
-            2 * H_core[p.nalpha : p.nbf5] + np.diagonal(J_MO)[p.nalpha : p.nbf5],
-            optimize=True,
-        )  # (Nalpha,Nbf5)
-
-        # C^J JMO
-        np.fill_diagonal(cj12, 0)  # Remove diag.
-        E = E + np.einsum("ij,ji->", cj12[: p.nbeta, : p.nbeta], J_MO[: p.nbeta, : p.nbeta], optimize=True)  # sum_ij
-        E = E + np.einsum(
-            "ij,ji->", cj12[: p.nbeta, p.nalpha : p.nbf5], J_MO[p.nalpha : p.nbf5, : p.nbeta], optimize=True
-        )  # sum_ij
-        E = E + np.einsum(
-            "ij,ji->", cj12[p.nalpha : p.nbf5, : p.nbeta], J_MO[: p.nbeta, p.nalpha : p.nbf5], optimize=True
-        )  # sum_ij
-        E = E + np.einsum(
-            "ij,ji->",
-            cj12[p.nalpha : p.nbf5, p.nalpha : p.nbf5],
-            J_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5],
-            optimize=True,
-        )  # sum_ij
-
-        # C^K KMO
-        np.fill_diagonal(ck12, 0)  # Remove diag.
-        E = E - np.einsum("ij,ji->", ck12[: p.nbeta, : p.nbeta], K_MO[: p.nbeta, : p.nbeta], optimize=True)  # sum_ij
-        E = E - np.einsum(
-            "ij,ji->", ck12[: p.nbeta, p.nalpha : p.nbf5], K_MO[p.nalpha : p.nbf5, : p.nbeta], optimize=True
-        )  # sum_ij
-        E = E - np.einsum(
-            "ij,ji->", ck12[p.nalpha : p.nbf5, : p.nbeta], K_MO[: p.nbeta, p.nalpha : p.nbf5], optimize=True
-        )  # sum_ij
-        E = E - np.einsum(
-            "ij,ji->",
-            ck12[p.nalpha : p.nbf5, p.nalpha : p.nbf5],
-            K_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5],
-            optimize=True,
-        )  # sum_ij
-
-        # n JMO
-        E = E + 2 * np.einsum("i,ji->", n[: p.nbeta], J_MO[p.nbeta : p.nalpha, : p.nbeta], optimize=True)  # sum_ij
-        E = E + 2 * np.einsum(
-            "i,ji->", n[p.nalpha : p.nbf5], J_MO[p.nbeta : p.nalpha, p.nalpha : p.nbf5], optimize=True
-        )  # sum_ij
-        E = E + 0.5 * (
-            np.einsum("i,ji->", n[p.nbeta : p.nalpha], J_MO[p.nbeta : p.nalpha, p.nbeta : p.nalpha], optimize=True)
-            - np.einsum("i,ii->", n[p.nbeta : p.nalpha], J_MO[p.nbeta : p.nalpha, p.nbeta : p.nalpha], optimize=True)
-        )
-
-        # n KMO
-        E = E - np.einsum("i,ji->", n[: p.nbeta], K_MO[p.nbeta : p.nalpha, : p.nbeta], optimize=True)  # sum_ij
-        E = E - np.einsum(
-            "i,ji->", n[p.nalpha : p.nbf5], K_MO[p.nbeta : p.nalpha, p.nalpha : p.nbf5], optimize=True
-        )  # sum_ij
-        E = E - 0.5 * (
-            np.einsum("i,ji->", n[p.nbeta : p.nalpha], K_MO[p.nbeta : p.nalpha, p.nbeta : p.nalpha], optimize=True)
-            + np.einsum("i,ii->", n[p.nbeta : p.nalpha], K_MO[p.nbeta : p.nalpha, p.nbeta : p.nalpha], optimize=True)
-        )
+    # C^K KMO
+    np.fill_diagonal(ck12, 0)  # Remove diag.
+    E = E - np.einsum("ij,ji->", ck12, K_MO, optimize=True)  # sum_ij
 
     return E
 
 
 def calcocce(gamma, J_MO, K_MO, H_core, p):
 
-    n, dn_dgamma = ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.HighSpin, p.occ_method)
+    n, dn_dgamma = ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method)
     cj12, ck12 = PNOFi_selector(n, p)
 
     E = calce(n, cj12, ck12, J_MO, K_MO, H_core, p)
@@ -1005,97 +928,21 @@ def calcoccg(gamma, J_MO, K_MO, H_core, p):
 
     grad = np.zeros((p.nv))
 
-    n, dn_dgamma = ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.HighSpin, p.occ_method)
+    n, dn_dgamma = ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method)
     Dcj12r, Dck12r = der_PNOFi_selector(n, dn_dgamma, p)
 
-    if p.MSpin == 0:
+    # dn_dgamma (2H+J)
+    grad += np.einsum("ik,i->k", dn_dgamma, 2 * H_core + np.diagonal(J_MO), optimize=True)
 
-        # dn_dgamma (2H+J)
-        grad += np.einsum("ik,i->k", dn_dgamma, 2 * H_core + np.diagonal(J_MO), optimize=True)
+    # 2 dCJ_dgamma J_MO
+    diag = np.diag_indices(p.nbf5)
+    Dcj12r[diag] = 0
+    grad += 2 * np.einsum("ijk,ji->k", Dcj12r, J_MO, optimize=True)
 
-        # 2 dCJ_dgamma J_MO
-        diag = np.diag_indices(p.nbf5)
-        Dcj12r[diag] = 0
-        grad += 2 * np.einsum("ijk,ji->k", Dcj12r, J_MO, optimize=True)
-
-        # -2 dCK_dgamma K_MO
-        diag = np.diag_indices(p.nbf5)
-        Dck12r[diag] = 0
-        grad -= 2 * np.einsum("ijk,ji->k", Dck12r, K_MO, optimize=True)
-
-    elif not p.MSpin == 0:
-
-        # dn_dgamma (2H+J)
-        grad += np.einsum(
-            "ik,i->k",
-            dn_dgamma[p.no1 : p.nbeta, : p.nv],
-            2 * H_core[p.no1 : p.nbeta] + np.diagonal(J_MO)[p.no1 : p.nbeta],
-            optimize=True,
-        )  # [0,Nbeta]
-        grad += np.einsum(
-            "ik,i->k",
-            dn_dgamma[p.nalpha : p.nbf5, : p.nv],
-            2 * H_core[p.nalpha : p.nbf5] + np.diagonal(J_MO)[p.nalpha : p.nbf5],
-            optimize=True,
-        )  # [Nalpha,Nbf5]
-
-        # 2 dCJ_dgamma J_MO
-        Dcj12r[np.diag_indices(p.nbf5)] = 0
-        grad += 2 * np.einsum(
-            "ijk,ji->k", Dcj12r[p.no1 : p.nbeta, : p.nbeta, : p.nv], J_MO[: p.nbeta, p.no1 : p.nbeta], optimize=True
-        )
-        grad += 2 * np.einsum(
-            "ijk,ji->k",
-            Dcj12r[p.no1 : p.nbeta, p.nalpha : p.nbf5, : p.nv],
-            J_MO[p.nalpha : p.nbf5, p.no1 : p.nbeta],
-            optimize=True,
-        )
-        grad += 2 * np.einsum(
-            "ijk,ji->k", Dcj12r[p.nalpha : p.nbf5, : p.nbeta, : p.nv], J_MO[: p.nbeta, p.nalpha : p.nbf5], optimize=True
-        )
-        grad += 2 * np.einsum(
-            "ijk,ji->k",
-            Dcj12r[p.nalpha : p.nbf5, p.nalpha : p.nbf5, : p.nv],
-            J_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5],
-            optimize=True,
-        )
-
-        # -2 dCK_dgamma K_MO
-        Dck12r[np.diag_indices(p.nbf5)] = 0
-        grad -= 2 * np.einsum(
-            "ijk,ji->k", Dck12r[p.no1 : p.nbeta, : p.nbeta, : p.nv], K_MO[: p.nbeta, p.no1 : p.nbeta], optimize=True
-        )
-        grad -= 2 * np.einsum(
-            "ijk,ji->k",
-            Dck12r[p.no1 : p.nbeta, p.nalpha : p.nbf5, : p.nv],
-            K_MO[p.nalpha : p.nbf5, p.no1 : p.nbeta],
-            optimize=True,
-        )
-        grad -= 2 * np.einsum(
-            "ijk,ji->k", Dck12r[p.nalpha : p.nbf5, : p.nbeta, : p.nv], K_MO[: p.nbeta, p.nalpha : p.nbf5], optimize=True
-        )
-        grad -= 2 * np.einsum(
-            "ijk,ji->k",
-            Dck12r[p.nalpha : p.nbf5, p.nalpha : p.nbf5, : p.nv],
-            K_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5],
-            optimize=True,
-        )
-
-        # 2 dn_dgamma J_MO
-        grad += 2 * np.einsum(
-            "jk,ij->k", dn_dgamma[p.no1 : p.nbeta, : p.nv], J_MO[p.nbeta : p.nalpha, p.no1 : p.nbeta], optimize=True
-        )
-        grad += 2 * np.einsum(
-            "jk,ij->k", dn_dgamma[p.nalpha : p.nbf5, : p.nv], J_MO[p.nbeta : p.nalpha, p.nalpha : p.nbf5], optimize=True
-        )
-
-        # - dn_dgamma K_MO
-        grad -= np.einsum(
-            "jk,ij->k", dn_dgamma[p.no1 : p.nbeta, : p.nv], K_MO[p.nbeta : p.nalpha, p.no1 : p.nbeta], optimize=True
-        )
-        grad -= np.einsum(
-            "jk,ij->k", dn_dgamma[p.nalpha : p.nbf5, : p.nv], K_MO[p.nbeta : p.nalpha, p.nalpha : p.nbf5], optimize=True
-        )
+    # -2 dCK_dgamma K_MO
+    diag = np.diag_indices(p.nbf5)
+    Dck12r[diag] = 0
+    grad -= 2 * np.einsum("ijk,ji->k", Dck12r, K_MO, optimize=True)
 
     return grad
 

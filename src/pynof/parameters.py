@@ -103,9 +103,6 @@ class param:
         self.RI = False
         self.jit = False
 
-        self.HighSpin = False
-        self.MSpin = 0
-
         self.lamb = 0.0
         self.occ_method = "Softmax"
         self.orb_method = "ADAM"

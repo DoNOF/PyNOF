@@ -174,7 +174,7 @@ def compute_energy(
     if p.orb_method == "ADAM":
         np.save(p.title + "_fmiug0.npy", fmiug0)
 
-    n, dR = pynof.ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.HighSpin, p.occ_method)
+    n, dR = pynof.ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method)
     cj12, ck12 = pynof.PNOFi_selector(n, p)
     E, elag, sumdiff, maxdiff = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12, ck12, p)
     print("\nLagrage sumdiff {:3.1e} maxfdiff {:3.1e}".format(sumdiff, maxdiff))
@@ -195,10 +195,7 @@ def compute_energy(
         for i in range(p.nbeta):
             print(" {:3d}    {:9.7f}  {:12.8f}".format(i + 1, 2 * n[i], e_val[i]))
         for i in range(p.nbeta, p.nalpha):
-            if not p.HighSpin:
-                print(" {:3d}    {:9.7f}  {:12.8f}".format(i + 1, 2 * n[i], e_val[i]))
-            else:
-                print(" {:3d}    {:9.7f}  {:12.8f}".format(i + 1, n[i], e_val[i]))
+            print(" {:3d}    {:9.7f}  {:12.8f}".format(i + 1, 2 * n[i], e_val[i]))
         for i in range(p.nalpha, p.nbf5):
             print(" {:3d}    {:9.7f}  {:12.8f}".format(i + 1, 2 * n[i], e_val[i]))
 

@@ -84,168 +84,6 @@ def computeF_RC_GPU(J, K, n, H, cj12, ck12, p):
     return F.get()
 
 
-def computeF_RO_driver(J, K, n, H, cj12, ck12, p):
-
-    if p.gpu:
-        F = computeF_RO_GPU(J, K, n, H, cj12, ck12, p)
-    else:
-        F = computeF_RO_CPU(J, K, n, H, cj12, ck12, p)
-
-    return F
-
-
-def computeF_RO_CPU(J, K, n, H, cj12, ck12, p):
-
-    # Matriz de Fock Generalizada
-    F = np.zeros((p.nbf5, p.nbf, p.nbf))
-
-    ini = 0
-    if p.no1 > 1:
-        ini = p.no1
-
-    # nH
-    F[: p.nbeta, :, :] += np.einsum("i,mn->imn", n[: p.nbeta], H, optimize=True)  # i = [1,nbf5]
-    F[p.nbeta : p.nalpha, :, :] += 0.5 * H  # i = [nbeta,nalpha]
-    F[p.nalpha : p.nbf5, :, :] += np.einsum("i,mn->imn", n[p.nalpha : p.nbf5], H, optimize=True)  # i = [nalpha,nbf5]
-
-    # nJ
-    F[ini : p.nbeta, :, :] += np.einsum(
-        "i,imn->imn", n[ini : p.nbeta], J[ini : p.nbeta, :, :], optimize=True
-    )  # i = [ini,nbeta]
-    F[p.nalpha : p.nbf5, :, :] += np.einsum(
-        "i,imn->imn", n[p.nalpha : p.nbf5], J[p.nalpha : p.nbf5, :, :], optimize=True
-    )  # i = [nalpha,nbf5]
-
-    # C^J J
-    np.fill_diagonal(cj12[ini:, ini:], 0)  # Remove diag.
-    F[: p.nbeta, :, :] += np.einsum(
-        "ij,jmn->imn", cj12[: p.nbeta, : p.nbeta], J[: p.nbeta, :, :], optimize=True
-    )  # i = [1,nbeta]
-    F[: p.nbeta, :, :] += np.einsum(
-        "ij,jmn->imn", cj12[: p.nbeta, p.nalpha : p.nbf5], J[p.nalpha : p.nbf5, :, :], optimize=True
-    )  # i = [1,nbeta]
-    F[p.nalpha : p.nbf5, :, :] += np.einsum(
-        "ij,jmn->imn", cj12[p.nalpha : p.nbf5, : p.nbeta], J[: p.nbeta, :, :], optimize=True
-    )  # i = [nalpha,nbf5]
-    F[p.nalpha : p.nbf5, :, :] += np.einsum(
-        "ij,jmn->imn", cj12[p.nalpha : p.nbf5, p.nalpha : p.nbf5], J[p.nalpha : p.nbf5, :, :], optimize=True
-    )  # i = [nalpha,nbf5]
-    # F[ini:p.nbf5,:,:] -= np.einsum('ii,imn->imn',cj12[ini:p.nbf5,ini:p.nbf5],J[ini:p.nbf5,:,:],optimize=True) # quita i==j
-
-    # -C^K K
-    np.fill_diagonal(ck12[ini:, ini:], 0)  # Remove diag.
-    F[: p.nbeta, :, :] -= np.einsum(
-        "ij,jmn->imn", ck12[: p.nbeta, : p.nbeta], K[: p.nbeta, :, :], optimize=True
-    )  # i = [1,nbeta]
-    F[: p.nbeta, :, :] -= np.einsum(
-        "ij,jmn->imn", ck12[: p.nbeta, p.nalpha : p.nbf5], K[p.nalpha : p.nbf5, :, :], optimize=True
-    )  # i = [1,nbeta]
-    F[p.nalpha : p.nbf5, :, :] -= np.einsum(
-        "ij,jmn->imn", ck12[p.nalpha : p.nbf5, : p.nbeta], K[: p.nbeta, :, :], optimize=True
-    )  # i = [nalpha,nbf5]
-    F[p.nalpha : p.nbf5, :, :] -= np.einsum(
-        "ij,jmn->imn", ck12[p.nalpha : p.nbf5, p.nalpha : p.nbf5], K[p.nalpha : p.nbf5, :, :], optimize=True
-    )  # i = [nalpha,nbf5]
-    # F[ini:p.nbf5,:,:] += np.einsum('ii,imn->imn',ck12[ini:p.nbf5,ini:p.nbf5],K[ini:p.nbf5,:,:],optimize=True) # quita i==j
-
-    # SUMij
-    F[: p.nbeta, :, :] += np.einsum(
-        "i,jmn->imn", n[: p.nbeta], J[p.nbeta : p.nalpha, :, :] - 0.5 * K[p.nbeta : p.nalpha, :, :]
-    )
-    F[p.nbeta : p.nalpha, :, :] += 0.5 * np.einsum("jmn->mn", J[p.nbeta : p.nalpha, :, :] - K[p.nbeta : p.nalpha, :, :])
-    F[p.nbeta : p.nalpha, :, :] -= 0.5 * (J[p.nbeta : p.nalpha, :, :] - K[p.nbeta : p.nalpha, :, :])  # Remove diag.
-    F[p.nalpha : p.nbf5, :, :] += np.einsum(
-        "i,jmn->imn", n[p.nalpha : p.nbf5], J[p.nbeta : p.nalpha, :, :] - 0.5 * K[p.nbeta : p.nalpha, :, :]
-    )
-
-    # PRODWROij
-    F[p.nbeta : p.nalpha, :, :] += np.einsum("j,jmn->mn", n[: p.nbeta], J[: p.nbeta, :, :]) - 0.5 * np.einsum(
-        "j,jmn->mn", n[: p.nbeta], K[: p.nbeta, :, :]
-    )
-    F[p.nbeta : p.nalpha, :, :] += np.einsum(
-        "j,jmn->mn", n[p.nalpha : p.nbf5], J[p.nalpha : p.nbf5, :, :]
-    ) - 0.5 * np.einsum("j,jmn->mn", n[p.nalpha : p.nbf5], K[p.nalpha : p.nbf5, :, :])
-
-    return F
-
-
-def computeF_RO_GPU(J, K, n, H, cj12, ck12, p):
-
-    # Matriz de Fock Generalizada
-    F = cp.zeros((p.nbf5, p.nbf, p.nbf))
-
-    ini = 0
-    if p.no1 > 1:
-        ini = p.no1
-
-    # nH
-    F[: p.nbeta, :, :] += cp.einsum("i,mn->imn", n[: p.nbeta], H, optimize=True)  # i = [1,nbf5]
-    F[p.nbeta : p.nalpha, :, :] += 0.5 * cp.array(H)  # i = [nbeta,nalpha]
-    F[p.nalpha : p.nbf5, :, :] += cp.einsum("i,mn->imn", n[p.nalpha : p.nbf5], H, optimize=True)  # i = [nalpha,nbf5]
-
-    # nJ
-    F[ini : p.nbeta, :, :] += cp.einsum(
-        "i,imn->imn", n[ini : p.nbeta], J[ini : p.nbeta, :, :], optimize=True
-    )  # i = [ini,nbeta]
-    F[p.nalpha : p.nbf5, :, :] += cp.einsum(
-        "i,imn->imn", n[p.nalpha : p.nbf5], J[p.nalpha : p.nbf5, :, :], optimize=True
-    )  # i = [nalpha,nbf5]
-
-    # C^J J
-    np.fill_diagonal(cj12[ini:, ini:], 0)  # Remove diag.
-    F[: p.nbeta, :, :] += cp.einsum(
-        "ij,jmn->imn", cj12[: p.nbeta, : p.nbeta], J[: p.nbeta, :, :], optimize=True
-    )  # i = [1,nbeta]
-    F[: p.nbeta, :, :] += cp.einsum(
-        "ij,jmn->imn", cj12[: p.nbeta, p.nalpha : p.nbf5], J[p.nalpha : p.nbf5, :, :], optimize=True
-    )  # i = [1,nbeta]
-    F[p.nalpha : p.nbf5, :, :] += cp.einsum(
-        "ij,jmn->imn", cj12[p.nalpha : p.nbf5, : p.nbeta], J[: p.nbeta, :, :], optimize=True
-    )  # i = [nalpha,nbf5]
-    F[p.nalpha : p.nbf5, :, :] += cp.einsum(
-        "ij,jmn->imn", cj12[p.nalpha : p.nbf5, p.nalpha : p.nbf5], J[p.nalpha : p.nbf5, :, :], optimize=True
-    )  # i = [nalpha,nbf5]
-    # F[ini:p.nbf5,:,:] -= np.einsum('ii,imn->imn',cj12[ini:p.nbf5,ini:p.nbf5],J[ini:p.nbf5,:,:],optimize=True) # quita i==j
-
-    # -C^K K
-    np.fill_diagonal(ck12[ini:, ini:], 0)  # Remove diag.
-    F[: p.nbeta, :, :] -= cp.einsum(
-        "ij,jmn->imn", ck12[: p.nbeta, : p.nbeta], K[: p.nbeta, :, :], optimize=True
-    )  # i = [1,nbeta]
-    F[: p.nbeta, :, :] -= cp.einsum(
-        "ij,jmn->imn", ck12[: p.nbeta, p.nalpha : p.nbf5], K[p.nalpha : p.nbf5, :, :], optimize=True
-    )  # i = [1,nbeta]
-    F[p.nalpha : p.nbf5, :, :] -= cp.einsum(
-        "ij,jmn->imn", ck12[p.nalpha : p.nbf5, : p.nbeta], K[: p.nbeta, :, :], optimize=True
-    )  # i = [nalpha,nbf5]
-    F[p.nalpha : p.nbf5, :, :] -= cp.einsum(
-        "ij,jmn->imn", ck12[p.nalpha : p.nbf5, p.nalpha : p.nbf5], K[p.nalpha : p.nbf5, :, :], optimize=True
-    )  # i = [nalpha,nbf5]
-    # F[ini:p.nbf5,:,:] += np.einsum('ii,imn->imn',ck12[ini:p.nbf5,ini:p.nbf5],K[ini:p.nbf5,:,:],optimize=True) # quita i==j
-
-    # SUMij
-    F[: p.nbeta, :, :] += cp.einsum(
-        "i,jmn->imn", n[: p.nbeta], J[p.nbeta : p.nalpha, :, :] - 0.5 * K[p.nbeta : p.nalpha, :, :]
-    )
-    F[p.nbeta : p.nalpha, :, :] += 0.5 * cp.einsum("jmn->mn", J[p.nbeta : p.nalpha, :, :] - K[p.nbeta : p.nalpha, :, :])
-    F[p.nbeta : p.nalpha, :, :] -= 0.5 * cp.array(
-        (J[p.nbeta : p.nalpha, :, :] - K[p.nbeta : p.nalpha, :, :])
-    )  # Remove diag.
-    F[p.nalpha : p.nbf5, :, :] += cp.einsum(
-        "i,jmn->imn", n[p.nalpha : p.nbf5], J[p.nbeta : p.nalpha, :, :] - 0.5 * K[p.nbeta : p.nalpha, :, :]
-    )
-
-    # PRODWROij
-    F[p.nbeta : p.nalpha, :, :] += cp.einsum("j,jmn->mn", n[: p.nbeta], J[: p.nbeta, :, :]) - 0.5 * cp.einsum(
-        "j,jmn->mn", n[: p.nbeta], K[: p.nbeta, :, :]
-    )
-    F[p.nbeta : p.nalpha, :, :] += cp.einsum(
-        "j,jmn->mn", n[p.nalpha : p.nbf5], J[p.nalpha : p.nbf5, :, :]
-    ) - 0.5 * cp.einsum("j,jmn->mn", n[p.nalpha : p.nbf5], K[p.nalpha : p.nbf5, :, :])
-
-    return F.get()
-
-
 def computeLagrange(F, C, p):
 
     G = np.einsum("imn,ni->mi", F, C[:, 0 : p.nbf5], optimize=True)
@@ -275,112 +113,107 @@ def computeLagrange2(n, cj12, ck12, C, H, I, b_mnl, p):
         cj12 = cp.array(cj12)
         ck12 = cp.array(ck12)
         if p.RI:
-            if p.MSpin == 0:
-                # 2ndH/dy_ab
-                elag[:, : p.nbf5] += cp.einsum("b,ab->ab", n, Hmat[:, : p.nbf5], optimize=True)
+            # 2ndH/dy_ab
+            elag[:, : p.nbf5] += cp.einsum("b,ab->ab", n, Hmat[:, : p.nbf5], optimize=True)
 
-                # dJ_pp/dy_ab
-                elag[:, : p.nbeta] += cp.einsum(
-                    "b,abk,bbk->ab", n[: p.nbeta], b_MO[:, : p.nbeta, :], b_MO[: p.nbeta, : p.nbeta, :], optimize=True
-                )
-                elag[:, p.nalpha : p.nbf5] += cp.einsum(
-                    "b,abk,bbk->ab",
-                    n[p.nalpha : p.nbf5],
-                    b_MO[:, p.nalpha : p.nbf5, :],
-                    b_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5, :],
-                    optimize=True,
-                )
+            # dJ_pp/dy_ab
+            elag[:, : p.nbeta] += cp.einsum(
+                "b,abk,bbk->ab", n[: p.nbeta], b_MO[:, : p.nbeta, :], b_MO[: p.nbeta, : p.nbeta, :], optimize=True
+            )
+            elag[:, p.nalpha : p.nbf5] += cp.einsum(
+                "b,abk,bbk->ab",
+                n[p.nalpha : p.nbf5],
+                b_MO[:, p.nalpha : p.nbf5, :],
+                b_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5, :],
+                optimize=True,
+            )
 
-                # C^J_pq dJ_pq/dy_ab
-                tmp = cp.einsum("bq,qqk->bk", cj12, b_MO[: p.nbf5, : p.nbf5, :], optimize=True)
-                elag[:, : p.nbf5] += cp.einsum("abk,bk->ab", b_MO[:, : p.nbf5, :], tmp, optimize=True)
+            # C^J_pq dJ_pq/dy_ab
+            tmp = cp.einsum("bq,qqk->bk", cj12, b_MO[: p.nbf5, : p.nbf5, :], optimize=True)
+            elag[:, : p.nbf5] += cp.einsum("abk,bk->ab", b_MO[:, : p.nbf5, :], tmp, optimize=True)
 
-                # -C^K_pq dK_pq/dy_ab
-                elag[:, : p.nbf5] += -cp.einsum(
-                    "bq,aqk,bqk->ab", ck12, b_MO[:, : p.nbf5, :], b_MO[: p.nbf5, : p.nbf5, :], optimize=True
-                )
+            # -C^K_pq dK_pq/dy_ab
+            elag[:, : p.nbf5] += -cp.einsum(
+                "bq,aqk,bqk->ab", ck12, b_MO[:, : p.nbf5, :], b_MO[: p.nbf5, : p.nbf5, :], optimize=True
+            )
         else:
-            if p.MSpin == 0:
-                # 2ndH/dy_ab
-                elag[:, : p.nbf5] += cp.einsum("b,ab->ab", n, Hmat[:, : p.nbf5], optimize=True)
+            # 2ndH/dy_ab
+            elag[:, : p.nbf5] += cp.einsum("b,ab->ab", n, Hmat[:, : p.nbf5], optimize=True)
 
-                # dJ_pp/dy_ab
-                elag[:, : p.nbeta] += cp.einsum(
-                    "b,abbb->ab", n[: p.nbeta], I_MO[:, : p.nbeta, : p.nbeta, : p.nbeta], optimize=True
-                )
-                elag[:, p.nalpha : p.nbf5] += cp.einsum(
-                    "b,abbb->ab",
-                    n[p.nalpha : p.nbf5],
-                    I_MO[:, p.nalpha : p.nbf5, p.nalpha : p.nbf5, p.nalpha : p.nbf5],
-                    optimize=True,
-                )
+            # dJ_pp/dy_ab
+            elag[:, : p.nbeta] += cp.einsum(
+                "b,abbb->ab", n[: p.nbeta], I_MO[:, : p.nbeta, : p.nbeta, : p.nbeta], optimize=True
+            )
+            elag[:, p.nalpha : p.nbf5] += cp.einsum(
+                "b,abbb->ab",
+                n[p.nalpha : p.nbf5],
+                I_MO[:, p.nalpha : p.nbf5, p.nalpha : p.nbf5, p.nalpha : p.nbf5],
+                optimize=True,
+            )
 
-                # C^J_pq dJ_pq/dy_ab
-                elag[:, : p.nbf5] += cp.einsum(
-                    "bq,abqq->ab", cj12, I_MO[:, : p.nbf5, : p.nbf5, : p.nbf5], optimize=True
-                )
+            # C^J_pq dJ_pq/dy_ab
+            elag[:, : p.nbf5] += cp.einsum(
+                "bq,abqq->ab", cj12, I_MO[:, : p.nbf5, : p.nbf5, : p.nbf5], optimize=True
+            )
 
-                # -C^K_pq dK_pq/dy_ab
-                elag[:, : p.nbf5] += -cp.einsum(
-                    "bq,aqbq->ab", ck12, I_MO[:, : p.nbf5, : p.nbf5, : p.nbf5], optimize=True
-                )
+            # -C^K_pq dK_pq/dy_ab
+            elag[:, : p.nbf5] += -cp.einsum(
+                "bq,aqbq->ab", ck12, I_MO[:, : p.nbf5, : p.nbf5, : p.nbf5], optimize=True
+            )
         return elag.get(), Hmat.get()
     else:
         elag = np.zeros((p.nbf, p.nbf))
         grad = np.zeros((p.nbf, p.nbf))
         if p.RI:
-            if p.MSpin == 0:
-                # 2ndH/dy_ab
-                elag[:, : p.nbf5] += np.einsum("b,ab->ab", n, Hmat[:, : p.nbf5], optimize=True)
+            # 2ndH/dy_ab
+            elag[:, : p.nbf5] += np.einsum("b,ab->ab", n, Hmat[:, : p.nbf5], optimize=True)
 
-                # dJ_pp/dy_ab
-                elag[:, : p.nbeta] += np.einsum(
-                    "b,abk,bbk->ab", n[: p.nbeta], b_MO[:, : p.nbeta, :], b_MO[: p.nbeta, : p.nbeta, :], optimize=True
-                )
-                elag[:, p.nalpha : p.nbf5] += np.einsum(
-                    "b,abk,bbk->ab",
-                    n[p.nalpha : p.nbf5],
-                    b_MO[:, p.nalpha : p.nbf5, :],
-                    b_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5, :],
-                    optimize=True,
-                )
+            # dJ_pp/dy_ab
+            elag[:, : p.nbeta] += np.einsum(
+                "b,abk,bbk->ab", n[: p.nbeta], b_MO[:, : p.nbeta, :], b_MO[: p.nbeta, : p.nbeta, :], optimize=True
+            )
+            elag[:, p.nalpha : p.nbf5] += np.einsum(
+                "b,abk,bbk->ab",
+                n[p.nalpha : p.nbf5],
+                b_MO[:, p.nalpha : p.nbf5, :],
+                b_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5, :],
+                optimize=True,
+            )
 
-                # C^J_pq dJ_pq/dy_ab
-                tmp = np.einsum("bq,qqk->bk", cj12, b_MO[: p.nbf5, : p.nbf5, :], optimize=True)
-                elag[:, : p.nbf5] += np.einsum("abk,bk->ab", b_MO[:, : p.nbf5, :], tmp, optimize=True)
+            # C^J_pq dJ_pq/dy_ab
+            tmp = np.einsum("bq,qqk->bk", cj12, b_MO[: p.nbf5, : p.nbf5, :], optimize=True)
+            elag[:, : p.nbf5] += np.einsum("abk,bk->ab", b_MO[:, : p.nbf5, :], tmp, optimize=True)
 
-                # -C^K_pq dK_pq/dy_ab
-                elag[:, : p.nbf5] += -np.einsum(
-                    "bq,aqk,bqk->ab", ck12, b_MO[:, : p.nbf5, :], b_MO[: p.nbf5, : p.nbf5, :], optimize=True
-                )
+            # -C^K_pq dK_pq/dy_ab
+            elag[:, : p.nbf5] += -np.einsum(
+                "bq,aqk,bqk->ab", ck12, b_MO[:, : p.nbf5, :], b_MO[: p.nbf5, : p.nbf5, :], optimize=True
+            )
         else:
-            if p.MSpin == 0:
-                # 2ndH/dy_ab
-                elag[:, : p.nbf5] += np.einsum("b,ab->ab", n, Hmat[:, : p.nbf5], optimize=True)
+            # 2ndH/dy_ab
+            elag[:, : p.nbf5] += np.einsum("b,ab->ab", n, Hmat[:, : p.nbf5], optimize=True)
 
-                # dJ_pp/dy_ab
-                elag[:, : p.nbeta] += np.einsum(
-                    "b,abbb->ab", n[: p.nbeta], I_MO[:, : p.nbeta, : p.nbeta, : p.nbeta], optimize=True
-                )
-                elag[:, p.nalpha : p.nbf5] += np.einsum(
-                    "b,abbb->ab",
-                    n[p.nalpha : p.nbf5],
-                    I_MO[:, p.nalpha : p.nbf5, p.nalpha : p.nbf5, p.nalpha : p.nbf5],
-                    optimize=True,
-                )
+            # dJ_pp/dy_ab
+            elag[:, : p.nbeta] += np.einsum(
+                "b,abbb->ab", n[: p.nbeta], I_MO[:, : p.nbeta, : p.nbeta, : p.nbeta], optimize=True
+            )
+            elag[:, p.nalpha : p.nbf5] += np.einsum(
+                "b,abbb->ab",
+                n[p.nalpha : p.nbf5],
+                I_MO[:, p.nalpha : p.nbf5, p.nalpha : p.nbf5, p.nalpha : p.nbf5],
+                optimize=True,
+            )
 
-                # C^J_pq dJ_pq/dy_ab
-                elag[:, : p.nbf5] += np.einsum(
-                    "bq,abqq->ab", cj12, I_MO[:, : p.nbf5, : p.nbf5, : p.nbf5], optimize=True
-                )
+            # C^J_pq dJ_pq/dy_ab
+            elag[:, : p.nbf5] += np.einsum(
+                "bq,abqq->ab", cj12, I_MO[:, : p.nbf5, : p.nbf5, : p.nbf5], optimize=True
+            )
 
-                # -C^K_pq dK_pq/dy_ab
-                elag[:, : p.nbf5] += -np.einsum(
-                    "bq,aqbq->ab", ck12, I_MO[:, : p.nbf5, : p.nbf5, : p.nbf5], optimize=True
-                )
+            # -C^K_pq dK_pq/dy_ab
+            elag[:, : p.nbf5] += -np.einsum(
+                "bq,aqbq->ab", ck12, I_MO[:, : p.nbf5, : p.nbf5, : p.nbf5], optimize=True
+            )
 
     return elag, Hmat
-
 
 def computeE_elec(H, C, n, elag, p):
     # EELECTRr
@@ -388,19 +221,14 @@ def computeE_elec(H, C, n, elag, p):
 
     E = E + np.einsum("ii", elag[: p.nbf5, : p.nbf5], optimize=True)
     E = E + np.einsum("i,mi,mn,ni", n[: p.nbeta], C[:, : p.nbeta], H, C[:, : p.nbeta], optimize=True)
-    if not p.HighSpin:
-        E = E + np.einsum(
-            "i,mi,mn,ni", n[p.nbeta : p.nalpha], C[:, p.nbeta : p.nalpha], H, C[:, p.nbeta : p.nalpha], optimize=True
-        )
-    elif p.HighSpin:
-        E = E + 0.5 * np.einsum("mi,mn,ni", C[:, p.nbeta : p.nalpha], H, C[:, p.nbeta : p.nalpha], optimize=True)
-
+    E = E + np.einsum(
+        "i,mi,mn,ni", n[p.nbeta : p.nalpha], C[:, p.nbeta : p.nalpha], H, C[:, p.nbeta : p.nalpha], optimize=True
+    )
     E = E + np.einsum(
         "i,mi,mn,ni", n[p.nalpha : p.nbf5], C[:, p.nalpha : p.nbf5], H, C[:, p.nalpha : p.nbf5], optimize=True
     )
 
     return E
-
 
 def computeLagrangeConvergency(elag):
     # Convergency
@@ -419,17 +247,13 @@ def ENERGY1r(C, n, H, I, b_mnl, cj12, ck12, p):
         E = E + np.einsum("i,ii", n[: p.nbf5], Hmat[: p.nbf5, : p.nbf5], optimize=True)
     else:
         J, K = pynof.computeJKj(C, I, b_mnl, p)
-        if p.MSpin == 0:
-            F = computeF_RC_driver(J, K, n, H, cj12, ck12, p)
-        elif not p.MSpin == 0:
-            F = computeF_RO_driver(J, K, n, H, cj12, ck12, p)
+        F = computeF_RC_driver(J, K, n, H, cj12, ck12, p)
         elag = computeLagrange(F, C, p)
         E = computeE_elec(H, C, n, elag, p)
 
     sumdiff, maxdiff = computeLagrangeConvergency(elag)
 
     return E, elag, sumdiff, maxdiff
-
 
 def fmiug_scaling(fmiug0, elag, i_ext, nzeros, nbf, noptorb):
 

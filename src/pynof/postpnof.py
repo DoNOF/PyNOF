@@ -552,24 +552,12 @@ def td_polarizability(EcRPA, C, Dipole, bigomega, XpY, nab, nalpha, nbf):
 
 def build_F_MO(C, H, I, b_mnl, p):
     D = pynof.computeD_HF(C, p)
-    if p.MSpin == 0:
-        if p.nsoc > 0:
-            Dalpha = pynof.computeDalpha_HF(C, p)
-            D = D + 0.5 * Dalpha
-        J, K = pynof.computeJK_HF(D, I, b_mnl, p)
-        F = H + 2 * J - K
-        EHFL = np.trace(np.matmul(D, H) + np.matmul(D, F))
-    elif not p.MSpin == 0:
+    if p.nsoc > 0:
         Dalpha = pynof.computeDalpha_HF(C, p)
-        J, K = pynof.computeJK_HF(D, I, b_mnl, p)
-        F = 2 * J - K
-        EHFL = 2 * np.trace(np.matmul(D + 0.5 * Dalpha, H)) + np.trace(np.matmul(D + Dalpha, F))
-        F = H + F
-        if p.nsoc > 1:
-            J, K = pynof.computeJK_HF(0.5 * Dalpha, I, b_mnl, p)
-            Falpha = J - K
-            EHFL = EHFL + 2 * np.trace(np.matmul(0.5 * Dalpha, Falpha))
-            F = F + Falpha
+        D = D + 0.5 * Dalpha
+    J, K = pynof.computeJK_HF(D, I, b_mnl, p)
+    F = H + 2 * J - K
+    EHFL = np.trace(np.matmul(D, H) + np.matmul(D, F))
 
     F_MO = np.matmul(np.matmul(np.transpose(C), F), C)
 
@@ -698,31 +686,11 @@ def ECorrNonDyn(n, C, H, I, b_mnl, p):
 
     ECndHF = 0
     ECndl = 0
-    if p.MSpin == 0:
-        ECndHF = -np.einsum(
-            "ii,ii->", CK12nd[p.nbeta : p.nalpha, p.nbeta : p.nalpha], K_MO[p.nbeta : p.nalpha, p.nbeta : p.nalpha]
-        )  # sum_ij
-        ECndl -= np.einsum("ij,ji->", CK12nd, K_MO)  # sum_ij
-        ECndl += np.einsum("ii,ii->", CK12nd, K_MO)  # Quita i=j
-    elif not p.MSpin == 0:
-        ECndl -= np.einsum(
-            "ij,ji->", CK12nd[p.no1 : p.nbeta, p.no1 : p.nbeta], K_MO[p.no1 : p.nbeta, p.no1 : p.nbeta]
-        )  # sum_ij
-        ECndl -= np.einsum(
-            "ij,ji->", CK12nd[p.no1 : p.nbeta, p.nalpha : p.nbf5], K_MO[p.nalpha : p.nbf5, p.no1 : p.nbeta]
-        )  # sum_ij
-        ECndl -= np.einsum(
-            "ij,ji->", CK12nd[p.nalpha : p.nbf5, p.no1 : p.nbeta], K_MO[p.no1 : p.nbeta, p.nalpha : p.nbf5]
-        )  # sum_ij
-        ECndl -= np.einsum(
-            "ij,ji->", CK12nd[p.nalpha : p.nbf5, p.nalpha : p.nbf5], K_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5]
-        )  # sum_ij
-        ECndl += np.einsum(
-            "ii,ii->", CK12nd[p.no1 : p.nbeta, p.no1 : p.nbeta], K_MO[p.no1 : p.nbeta, p.no1 : p.nbeta]
-        )  # Quita i=j
-        ECndl += np.einsum(
-            "ii,ii->", CK12nd[p.nalpha : p.nbf5, p.nalpha : p.nbf5], K_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5]
-        )  # Quita i=j
+    ECndHF = -np.einsum(
+        "ii,ii->", CK12nd[p.nbeta : p.nalpha, p.nbeta : p.nalpha], K_MO[p.nbeta : p.nalpha, p.nbeta : p.nalpha]
+    )  # sum_ij
+    ECndl -= np.einsum("ij,ji->", CK12nd, K_MO)  # sum_ij
+    ECndl += np.einsum("ii,ii->", CK12nd, K_MO)  # Quita i=j
 
     return ECndHF, ECndl
 
@@ -921,24 +889,12 @@ def nofmp2(n, C, H, I, b_mnl, E_nuc, p):
     vec = C[:, p.no1 : p.nbf]
 
     D = pynof.computeD_HF(C, p)
-    if p.MSpin == 0:
-        if p.nsoc > 0:
-            Dalpha = pynof.computeDalpha_HF(C, p)
-            D = D + 0.5 * Dalpha
-        J, K = pynof.computeJK_HF(D, I, b_mnl, p)
-        F = H + 2 * J - K
-        EHFL = np.trace(np.matmul(D, H) + np.matmul(D, F))
-    elif not p.MSpin == 0:
+    if p.nsoc > 0:
         Dalpha = pynof.computeDalpha_HF(C, p)
-        J, K = pynof.computeJK_HF(D, I, b_mnl, p)
-        F = 2 * J - K
-        EHFL = 2 * np.trace(np.matmul(D + 0.5 * Dalpha, H)) + np.trace(np.matmul(D + Dalpha, F))
-        F = H + F
-        if p.nsoc > 1:
-            J, K = pynof.computeJK_HF(0.5 * Dalpha, I, b_mnl, p)
-            Falpha = J - K
-            EHFL = EHFL + 2 * np.trace(np.matmul(0.5 * Dalpha, Falpha))
-            F = F + Falpha
+        D = D + 0.5 * Dalpha
+    J, K = pynof.computeJK_HF(D, I, b_mnl, p)
+    F = H + 2 * J - K
+    EHFL = np.trace(np.matmul(D, H) + np.matmul(D, F))
 
     F_MO = np.matmul(np.matmul(np.transpose(vec), F), vec)
 
@@ -998,31 +954,11 @@ def nofmp2(n, C, H, I, b_mnl, E_nuc, p):
 
     ECndHF = 0
     ECndl = 0
-    if p.MSpin == 0:
-        ECndHF = -np.einsum(
-            "ii,ii->", CK12nd[p.nbeta : p.nalpha, p.nbeta : p.nalpha], K_MO[p.nbeta : p.nalpha, p.nbeta : p.nalpha]
-        )  # sum_ij
-        ECndl -= np.einsum("ij,ji->", CK12nd, K_MO)  # sum_ij
-        ECndl += np.einsum("ii,ii->", CK12nd, K_MO)  # Quita i=j
-    elif not p.MSpin == 0:
-        ECndl -= np.einsum(
-            "ij,ji->", CK12nd[p.no1 : p.nbeta, p.no1 : p.nbeta], K_MO[p.no1 : p.nbeta, p.no1 : p.nbeta]
-        )  # sum_ij
-        ECndl -= np.einsum(
-            "ij,ji->", CK12nd[p.no1 : p.nbeta, p.nalpha : p.nbf5], K_MO[p.nalpha : p.nbf5, p.no1 : p.nbeta]
-        )  # sum_ij
-        ECndl -= np.einsum(
-            "ij,ji->", CK12nd[p.nalpha : p.nbf5, p.no1 : p.nbeta], K_MO[p.no1 : p.nbeta, p.nalpha : p.nbf5]
-        )  # sum_ij
-        ECndl -= np.einsum(
-            "ij,ji->", CK12nd[p.nalpha : p.nbf5, p.nalpha : p.nbf5], K_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5]
-        )  # sum_ij
-        ECndl += np.einsum(
-            "ii,ii->", CK12nd[p.no1 : p.nbeta, p.no1 : p.nbeta], K_MO[p.no1 : p.nbeta, p.no1 : p.nbeta]
-        )  # Quita i=j
-        ECndl += np.einsum(
-            "ii,ii->", CK12nd[p.nalpha : p.nbf5, p.nalpha : p.nbf5], K_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5]
-        )  # Quita i=j
+    ECndHF = -np.einsum(
+        "ii,ii->", CK12nd[p.nbeta : p.nalpha, p.nbeta : p.nalpha], K_MO[p.nbeta : p.nalpha, p.nbeta : p.nalpha]
+    )  # sum_ij
+    ECndl -= np.einsum("ij,ji->", CK12nd, K_MO)  # sum_ij
+    ECndl += np.einsum("ii,ii->", CK12nd, K_MO)  # Quita i=j
 
     print("      Ehfc      = {:f}".format(EHFL + E_nuc + ECndHF))
     print("")
@@ -1355,8 +1291,6 @@ def lowdin_pop(p, wfn, n, C, S):
 def M_diagnostic(p, n):
 
     m_vals = 2 * n
-    if p.HighSpin:
-        m_vals[p.nbeta : p.nalpha] = n[p.nbeta : p.nalpha]
 
     m_diagnostic = 0
 
