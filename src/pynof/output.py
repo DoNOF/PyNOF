@@ -190,7 +190,7 @@ def fchk(filename, wfn, mol, jobtype, E_t, elag, n, C, p):
     print("Natural orbital occupancies                R   N=       {:6d}".format(p.nbf5), file=f)
     for i in range(p.nbf5):
         print(" {: .8e}".format(n[i]), end="", file=f)
-        if (i + 1) % 5 == 0 or i == p.nbf5:
+        if (i + 1) % 5 == 0 or (i + 1) == p.nbf5:
             print("", file=f)
 
     f.close()

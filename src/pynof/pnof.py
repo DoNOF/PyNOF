@@ -10,7 +10,7 @@ except:
     pass
 
 
-# CJCKD5
+# CJCKD4
 # @njit(parallel=True, cache=True)
 def CJCKD4(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo, MSpin):
     """PNOF4 coefficients C^J and C^K that multiply J and K integrals
@@ -41,7 +41,7 @@ def CJCKD4(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo, MSpin):
     nbf5 = np.shape(n)[0]
 
     h = 1 - n
-    S_F = np.sum(h[:ndoc])
+    S_F = max(np.sum(h[:ndoc]), 1e-7)
 
     T = (1 - S_F) / S_F
     R = np.outer(h[:ndoc], n[ndoc:]) / S_F

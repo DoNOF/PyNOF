@@ -508,9 +508,9 @@ def check_ortho(C, S, p):
         for i in range(p.nbf):
             if abs(C[i][j]) > abs(C[idxmaxabsval][j]):
                 idxmaxabsval = i
-    # Ajusta el signo del MO
-    sign = np.sign(C[idxmaxabsval][j])
-    C[0 : p.nbf, j] = sign * C[0 : p.nbf, j]
+        # Ajusta el signo del MO
+        sign = np.sign(C[idxmaxabsval][j])
+        C[0 : p.nbf, j] = sign * C[0 : p.nbf, j]
 
     return C
 
