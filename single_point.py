@@ -16,24 +16,10 @@ p.ipnof = 8
 p.RI = True
 #p.gpu = True
 
+
+#p.orb_method="ID"
+p.orb_method="ADAM"
 #p.occ_method="Trigonometric"
 p.occ_method="Softmax"
-
-#n = pynof.read_n(title=p.title)
-#
-#print("=== Sep 1==")
-#for i,ni in enumerate(n):
-#    print(i, ni)
-#
-#gamma = pynof.n_to_gammas_softmax(n, p.no1, p.ndoc, p.ndns, p.ncwo)
-#print("=== Sep 2==")
-#for i,gi in enumerate(gamma):
-#    print(i, gi)
-#
-#n2,dn = pynof.ocupacion_softmax(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo)
-#
-#print("=== Sep 3==")
-#for i,ni in enumerate(n2):
-#    print(i, ni)
 
 E, C, n, fmiug0 = pynof.compute_energy(mol, p)

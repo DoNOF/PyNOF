@@ -58,6 +58,8 @@ def compute_energy(
         elif guess == "HFIDr":
             Eguess, Cguess = eigh(H, S)
             EHF, C, fmiug0guess = pynof.hfidr(Cguess, H, I, b_mnl, E_nuc, p, printmode)
+            if fmiug0 is None:
+                fmiug0 = fmiug0guess
         else:
             EHF, wfn_HF = psi4.energy(guess, return_wfn=True)
             EHF = EHF - E_nuc
@@ -96,6 +98,7 @@ def compute_energy(
     iloop = 0
     itlim = 0
     E, E_old, E_diff = 9999, 9999, 9999
+    E_diff_id = 0.0
     Estored, Cstored, gammastored = 0, 0, 0
     last_iter = 0
 
@@ -114,7 +117,7 @@ def compute_energy(
         # t1 = time()
         if p.orb_method == "ID":
             E_orb, C, nit_orb, success_orb, itlim, fmiug0 = pynof.orboptr(
-                C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, p, printmode
+                C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, p, printmode, E_diff_id
             )
         if p.orb_method == "Rotations":
             E_orb, C, nit_orb, success_orb = pynof.orbopt_rotations(gamma, C, H, I, b_mnl, p)
@@ -127,11 +130,20 @@ def compute_energy(
         # t3 = time()
         # print("t_orb: {:3.1e} t_occ: {:3.1e}".format(t2-t1,t3-t2))
         if p.occ_method == "Softmax":
-            C, gamma = pynof.order_occupations_softmax(C, gamma, H, I, b_mnl, p)
+            C, gamma, perm = pynof.order_occupations_softmax(
+                C, gamma, H, I, b_mnl, p, return_permutation=True
+            )
+            n = n[perm[: n.size]]
+            if fmiug0 is not None:
+                fmiug0 = fmiug0[perm[: fmiug0.size]]
+            cj12, ck12 = pynof.PNOFi_selector(n, p)
 
-        E = E_orb
+        E = E_occ if p.orb_method == "ID" and p.ndoc > 0 and not p.freeze_occ else E_orb
         E_diff = E - E_old
         E_old = E
+        # Conserva la ultima variacion con paso orbital para la salida anticipada.
+        if p.orb_method == "ID" and not success_orb:
+            E_diff_id = E_diff
 
         y = np.zeros((p.nvar))
         grad_orb = pynof.calcorbg(y, n, cj12, ck12, C, H, I, b_mnl, p)
@@ -152,7 +164,11 @@ def compute_energy(
             )
         )
 
-        if (success_orb or np.linalg.norm(grad_orb) < 1e-3) and (success_occ or np.linalg.norm(grad_occ) < 1e-3):
+        if p.orb_method == "ID":
+            converged_orb = i_ext > 0 and success_orb and abs(E_diff_id) < p.threshe
+        else:
+            converged_orb = success_orb or np.linalg.norm(grad_orb) < 1e-3
+        if converged_orb and (success_occ or np.linalg.norm(grad_occ) < 1e-3):
 
             if perturb and E - Estored < -1e-4:
                 y = np.zeros((p.nvar))
@@ -169,18 +185,21 @@ def compute_energy(
                     E, C, gamma = Estored, Cstored, gammastored
                 break
 
-    if p.orb_method == "ID":
-        np.save(p.title + "_fmiug0.npy", fmiug0)
-    if p.orb_method == "ADAM":
-        np.save(p.title + "_fmiug0.npy", fmiug0)
-
     n, dR = pynof.ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method)
     cj12, ck12 = pynof.PNOFi_selector(n, p)
     E, elag, sumdiff, maxdiff = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12, ck12, p)
     print("\nLagrage sumdiff {:3.1e} maxfdiff {:3.1e}".format(sumdiff, maxdiff))
 
     if p.ipnof > 4:
-        C, n, elag = pynof.order_subspaces(C, n, elag, H, I, b_mnl, p)
+        C, n, elag, perm = pynof.order_subspaces(
+            C, n, elag, H, I, b_mnl, p, return_permutation=True
+        )
+        if fmiug0 is not None:
+            fmiug0 = fmiug0[perm[: fmiug0.size]]
+        cj12, ck12 = pynof.PNOFi_selector(n, p)
+
+    if p.orb_method == "ID" or p.orb_method == "ADAM":
+        np.save(p.title + "_fmiug0.npy", np.array([]) if fmiug0 is None else fmiug0)
 
     np.save(p.title + "_C.npy", C)
     np.save(p.title + "_n.npy", n)

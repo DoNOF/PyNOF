@@ -255,7 +255,7 @@ def ENERGY1r(C, n, H, I, b_mnl, cj12, ck12, p):
 
     return E, elag, sumdiff, maxdiff
 
-def fmiug_scaling(fmiug0, elag, i_ext, nzeros, nbf, noptorb):
+def fmiug_scaling(fmiug0, elag, i_ext, nzeros, nbf, noptorb, scaling=True):
 
     # scaling
     fmiug = np.zeros((nbf, nbf))
@@ -265,14 +265,23 @@ def fmiug_scaling(fmiug0, elag, i_ext, nzeros, nbf, noptorb):
     else:
         fmiug[:noptorb, :noptorb] = elag[:noptorb, :noptorb] - elag[:noptorb, :noptorb].T
         fmiug = np.tril(fmiug, -1) + np.tril(fmiug, -1).T
-        for k in range(nzeros + 9 + 1):
-            fmiug[(abs(fmiug) > 10 ** (9 - k)) & (abs(fmiug) < 10 ** (10 - k))] *= 0.1
+        if scaling:
+            for k in range(nzeros + 9 + 1):
+                fmiug[(abs(fmiug) > 10 ** (9 - k)) & (abs(fmiug) < 10 ** (10 - k))] *= 0.1
         np.fill_diagonal(fmiug[:noptorb, :noptorb], fmiug0[:noptorb])
 
     return fmiug
 
 
-@njit
+def diagonalize_fmiug(fmiug, noptorb):
+
+    eigval, eigvec = np.linalg.eigh(fmiug[:noptorb, :noptorb])
+    W = np.eye(fmiug.shape[0])
+    W[:noptorb, :noptorb] = eigvec
+    return eigval, W
+
+
+@njit(boundscheck=True)
 def fmiug_diis(fk, fmiug, idiis, bdiis, cdiis, maxdiff, noptorb, ndiis, perdiis):
 
     fk[idiis, 0:noptorb, 0:noptorb] = fmiug[0:noptorb, 0:noptorb]

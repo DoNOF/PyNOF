@@ -16,6 +16,8 @@ def read_n(title="pynof"):
 
 def read_fmiug0(title="pynof"):
     fmiug0 = np.load(title + "_fmiug0.npy")
+    if fmiug0.size == 0:
+        return None
     return fmiug0
 
 
@@ -27,12 +29,13 @@ def read_all(title="pynof"):
     return C, n, fmiug0
 
 
-def order_subspaces(old_C, old_n, elag, H, I, b_mnl, p):
+def order_subspaces(old_C, old_n, elag, H, I, b_mnl, p, return_permutation=False):
     """Order subspaces according to the diagonal lagrange
     multipliers of the strong occupations"""
 
     C = np.zeros((p.nbf, p.nbf))
     n = np.zeros((p.nbf5))
+    perm = np.arange(p.nbf)
 
     # Sort no1 orbitals
     elag_diag = np.diag(elag)[0 : p.no1]
@@ -41,6 +44,7 @@ def order_subspaces(old_C, old_n, elag, H, I, b_mnl, p):
         i_old = sort_idx[i]
         C[0 : p.nbf, i] = old_C[0 : p.nbf, i_old]
         n[i] = old_n[i_old]
+        perm[i] = i_old
 
     # Sort ndoc subspaces
     elag_diag = np.diag(elag)[p.no1 : p.nbeta]
@@ -57,6 +61,8 @@ def order_subspaces(old_C, old_n, elag, H, I, b_mnl, p):
         C[0 : p.nbf, ll:ul:p.ndoc] = old_C[0 : p.nbf, ll_old:ul_old:p.ndoc]
         n[p.no1 + i] = old_n[p.no1 + i_old]
         n[ll:ul:p.ndoc] = old_n[ll_old:ul_old:p.ndoc]
+        perm[p.no1 + i] = p.no1 + i_old
+        perm[ll:ul:p.ndoc] = np.arange(ll_old, ul_old, p.ndoc)
 
     # Sort nsoc orbitals
     elag_diag = np.diag(elag)[p.no1 + p.ndoc : p.no1 + p.ndns]
@@ -65,27 +71,32 @@ def order_subspaces(old_C, old_n, elag, H, I, b_mnl, p):
         i_old = sort_idx[i]
         C[0 : p.nbf, p.no1 + p.ndoc + i] = old_C[0 : p.nbf, p.no1 + p.ndoc + i_old]
         n[p.no1 + p.ndoc + i] = old_n[p.no1 + p.ndoc + i_old]
+        perm[p.no1 + p.ndoc + i] = p.no1 + p.ndoc + i_old
 
     C[0 : p.nbf, p.nbf5 : p.nbf] = old_C[0 : p.nbf, p.nbf5 : p.nbf]
 
     cj12, ck12 = pynof.PNOFi_selector(n, p)
     Etmp, elag, sumdiff, maxdiff = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12, ck12, p)
 
+    if return_permutation:
+        return C, n, elag, perm
     return C, n, elag
 
 
-def order_occupations_softmax(old_C, old_gamma, H, I, b_mnl, p):
+def order_occupations_softmax(old_C, old_gamma, H, I, b_mnl, p, return_permutation=False):
     """Order thr occupation numbers inside each subspace to ensure that the
     strongly occupied orbitals have the largest occupations"""
 
     C = old_C.copy()
     gamma = np.zeros((p.nv))
+    perm = np.arange(p.nbf)
 
     # Sort ndoc subspaces
     C_tmp = np.zeros((p.nbf, 1 + p.ncwo))
     for i in range(p.ndoc):
         old_ll = p.no1 + p.ndns + (p.ndoc - i - 1)
         old_ul = old_ll + p.ndoc * (p.ncwo)
+        cols = np.concatenate(([p.no1 + i], np.arange(old_ll, old_ul, p.ndoc)))
 
         C_tmp[:, 0] = old_C[:, p.no1 + i]
         C_tmp[:, 1:] = old_C[:, old_ll:old_ul:p.ndoc]
@@ -98,9 +109,12 @@ def order_occupations_softmax(old_C, old_gamma, H, I, b_mnl, p):
 
         gamma_tmp = gamma_tmp[sort_idx] - max(gamma_tmp)
         C_tmp = C_tmp[:, sort_idx]
+        perm[cols] = cols[sort_idx]
 
         gamma[old_ll_x:old_ul_x:p.ndoc] = gamma_tmp[1:]
         C[:, p.no1 + i] = C_tmp[:, 0]
         C[:, old_ll:old_ul:p.ndoc] = C_tmp[:, 1:]
 
+    if return_permutation:
+        return C, gamma, perm
     return C, gamma

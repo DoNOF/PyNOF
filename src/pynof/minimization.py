@@ -43,22 +43,23 @@ def hfidr(C, H, I, b_mnl, E_nuc, p, printmode):
         for i_int in range(maxlp):
             E_old = E
 
-            if p.scaling:
-                fmiug = pynof.fmiug_scaling(fmiug0, elag, i_ext, p.nzeros, p.nbf, p.noptorb)
+            fmiug = pynof.fmiug_scaling(
+                fmiug0, elag, i_ext, p.nzeros, p.nbf, p.noptorb, p.scaling
+            )
 
-            fmiug0, W = np.linalg.eigh(fmiug)
+            fmiug0, W = pynof.diagonalize_fmiug(fmiug, p.noptorb)
             C = np.matmul(C, W)
             E, elag, sumdiff, maxdiff = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12, ck12, p)
 
             E_diff = E - E_old
-            if abs(E_diff) < p.thresheid:
+            if abs(E_diff) < p.thresheid and maxdiff < p.threshl:
                 if printmode:
                     print(
                         "{:6d} {:6d} {:14.8f} {:14.8f} {:14.8f} {:14.8f}".format(
                             i_ext, i_int, E, E + E_nuc, E_diff, maxdiff
                         )
                     )
-                for i in range(p.nbf):
+                for i in range(p.noptorb):
                     fmiug0[i] = elag[i][i]
                 ext = False
                 break
@@ -97,18 +98,21 @@ def occoptr(gamma, C, H, I, b_mnl, p):
     return E, nit, success, gamma, n, cj12, ck12
 
 
-def orboptr(C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, p, printmode):
+def orboptr(C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, p, printmode, E_diff_prev=None):
 
     i_int = 0
     success_orb = False
 
     E, elag, sumdiff, maxdiff = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12, ck12, p)
 
-    if maxdiff < p.threshl:  # and abs(E_diff)<p.threshe):
+    if maxdiff < p.threshl and (
+        E_diff_prev is None or abs(E_diff_prev) < p.threshe
+    ):
         success_orb = True
         return E, C, i_int, success_orb, itlim, fmiug0
 
-    if p.scaling and i_ext > 1 and i_ext >= itlim:  # and sumdiff > sumdiff_old):
+    sumdiff_old = getattr(p, "sumdiff_old", 0.0)
+    if p.scaling and i_ext > 1 and i_ext > itlim and sumdiff > sumdiff_old:
         p.nzeros = p.nzeros + 1
         itlim = i_ext + p.itziter
         if p.nzeros > p.nzerosm:
@@ -116,17 +120,17 @@ def orboptr(C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, p, printmode):
         # if (p.nzeros>abs(int(np.log10(maxdiff)))+1):
         #    p.nzeros = p.nzerosr
         # p.nzeros = abs(int(np.log10(maxdiff)))
-    sumdiff_old = sumdiff
+    p.sumdiff_old = sumdiff
 
     if i_ext == 0:
         maxlp = 1
     else:
         maxlp = p.maxloop
 
-    fmiug = np.zeros((p.noptorb, p.noptorb))
-    fk = np.zeros((30, p.noptorb, p.noptorb))
-    bdiis = np.zeros((31, 31))
-    cdiis = np.zeros((31))
+    fmiug = np.zeros((p.nbf, p.nbf))
+    fk = np.zeros((maxlp, p.noptorb, p.noptorb))
+    bdiis = np.zeros((maxlp + 1, maxlp + 1))
+    cdiis = np.zeros(maxlp + 1)
     iloop = 0
     idiis = 0
 
@@ -135,14 +139,15 @@ def orboptr(C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, p, printmode):
         E_old2 = E
 
         # scaling
-        if p.scaling:
-            fmiug = pynof.fmiug_scaling(fmiug0, elag, i_ext, p.nzeros, p.nbf, p.noptorb)
+        fmiug = pynof.fmiug_scaling(
+            fmiug0, elag, i_ext, p.nzeros, p.nbf, p.noptorb, p.scaling
+        )
         if p.diis and maxdiff < p.thdiis:
             fk, fmiug, idiis, bdiis = pynof.fmiug_diis(
                 fk, fmiug, idiis, bdiis, cdiis, maxdiff, p.noptorb, p.ndiis, p.perdiis
             )
 
-        eigval, eigvec = np.linalg.eigh(fmiug)
+        eigval, eigvec = pynof.diagonalize_fmiug(fmiug, p.noptorb)
         fmiug0 = eigval
 
         C = np.matmul(C, eigvec)
