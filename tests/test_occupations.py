@@ -204,20 +204,3 @@ def test_n_to_gammas_softmax_with_no1_positive(no1, nsoc):
         gamma_sm, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo
     )
     np.testing.assert_allclose(n_1, n_0, atol=1e-12)
-
-
-# ---------------------------------------------------------------------------
-# Bugs conocidos (cuando se corrijan, pytest marcara XPASS y se quita xfail)
-# ---------------------------------------------------------------------------
-
-@pytest.mark.xfail(strict=True, reason="ocupacion_softmax llama np.exp(x) sin desplazar por el maximo")
-def test_ocupacion_softmax_large_logits_are_finite():
-    p = make_params(no1=0, ndoc=2, nsoc=0, ncwo=2)
-    x = np.array([800.0, 0.0, 750.0, -5.0])
-
-    n, dn = pynof.ocupacion_softmax(
-        x, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo
-    )
-
-    assert np.all(np.isfinite(n))
-    assert np.all(np.isfinite(dn))

@@ -10,6 +10,37 @@ except:
     pass
 
 
+def _CJCKD4_sf_greater_than_one(n, no1, nbeta):
+    """Construye Delta y Pi para PNOF4 cuando S_F > 1, como en DoNOFsw."""
+    h = 1 - n
+    occ = slice(no1, nbeta)
+    vir = slice(nbeta, len(n))
+    RHc = 0.5
+
+    G = np.zeros_like(n)
+    G[occ] = h[occ] * np.exp(-h[occ] / RHc)
+    G[vir] = n[vir] * np.exp(-n[vir] / RHc)
+    SUMG = np.sum(G[vir])
+
+    FI = n * h + G * (G - SUMG)
+    SUMF = np.sum(FI[vir])
+    if SUMF == 0.0:
+        SUMF = 1e-6
+
+    Delta = np.zeros((len(n), len(n)))
+    Delta[occ, occ] = np.outer(G[occ], G[occ])
+    Delta[occ, vir] = np.outer(FI[occ], FI[vir]) / SUMF
+    Delta[vir, occ] = Delta[occ, vir].T
+    Delta[vir, vir] = np.outer(G[vir], G[vir])
+
+    F1 = np.outer(n, h) + Delta
+    F2 = np.outer(h, n) + Delta
+    Pi = -np.sqrt(F1 * F2)
+    Pi[vir, vir] *= -1.0
+
+    return Delta, Pi, F1, F2, G, FI, SUMF
+
+
 # CJCKD4
 # @njit(parallel=True, cache=True)
 def CJCKD4(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
@@ -43,26 +74,30 @@ def CJCKD4(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
     h = 1 - n
     h_occ = h[no1:nbeta]
     n_vir = n[nbeta:]
-    S_F = max(np.sum(h_occ), 1e-7)
-
-    T = (1 - S_F) / S_F
-    R = np.outer(h_occ, n_vir) / S_F
+    S_F = np.sum(h_occ)
 
     Delta = np.zeros((nbf5, nbf5))
-    Delta[no1:nbeta, no1:nbeta] = np.outer(h_occ, h_occ)
-    Delta[no1:nbeta, nbeta:] = T * np.outer(h_occ, n_vir)
-    Delta[nbeta:, no1:nbeta] = T * np.outer(n_vir, h_occ)
-    Delta[nbeta:, nbeta:] = np.outer(n_vir, n_vir)
-
     Pi = np.zeros((nbf5, nbf5))
-    Pi[no1:nbeta, no1:nbeta] = -np.sqrt(np.outer(h_occ, h_occ))
-    Pi[no1:nbeta, nbeta:] = -np.sqrt(np.outer(h_occ, n_vir) / S_F) * np.sqrt(
-        np.subtract.outer(n[no1:nbeta], n_vir) + R
-    )
-    Pi[nbeta:, no1:nbeta] = -np.sqrt(np.outer(n_vir, h_occ) / S_F) * np.sqrt(
-        -np.subtract.outer(n_vir, n[no1:nbeta]) + R.T
-    )
-    Pi[nbeta:, nbeta:] = np.sqrt(np.outer(n_vir, n_vir))
+    if S_F > 1.0:
+        Delta, Pi, _, _, _, _, _ = _CJCKD4_sf_greater_than_one(n, no1, nbeta)
+    else:
+        S_F = max(S_F, 1e-7)
+        T = (1 - S_F) / S_F
+        R = np.outer(h_occ, n_vir) / S_F
+
+        Delta[no1:nbeta, no1:nbeta] = np.outer(h_occ, h_occ)
+        Delta[no1:nbeta, nbeta:] = T * np.outer(h_occ, n_vir)
+        Delta[nbeta:, no1:nbeta] = T * np.outer(n_vir, h_occ)
+        Delta[nbeta:, nbeta:] = np.outer(n_vir, n_vir)
+
+        Pi[no1:nbeta, no1:nbeta] = -np.sqrt(np.outer(h_occ, h_occ))
+        Pi[no1:nbeta, nbeta:] = -np.sqrt(np.outer(h_occ, n_vir) / S_F) * np.sqrt(
+            np.subtract.outer(n[no1:nbeta], n_vir) + R
+        )
+        Pi[nbeta:, no1:nbeta] = -np.sqrt(np.outer(n_vir, h_occ) / S_F) * np.sqrt(
+            -np.subtract.outer(n_vir, n[no1:nbeta]) + R.T
+        )
+        Pi[nbeta:, nbeta:] = np.sqrt(np.outer(n_vir, n_vir))
 
     cj12 = 2 * (np.outer(n, n) - Delta)
     ck12 = np.outer(n, n) - Delta - Pi
@@ -108,10 +143,79 @@ def der_CJCKD4(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncw
     occ = slice(no1, nbeta)
     vir = slice(nbeta, nbf5)
 
-    S_F = max(np.sum(h[occ]), 1e-7)
+    S_F_raw = np.sum(h[occ])
+    if S_F_raw > 1.0:
+        _, _, F1, F2, G, FI, SUMF = _CJCKD4_sf_greater_than_one(n, no1, nbeta)
+        RHc = 0.5
+        D_G = np.zeros((nbf5, nv))
+        D_G[occ] = (
+            (1.0 - h[occ][:, None] / RHc)
+            * np.exp(-h[occ][:, None] / RHc)
+            * dh_dgamma[occ]
+        )
+        D_G[vir] = (
+            (1.0 - n[vir][:, None] / RHc)
+            * np.exp(-n[vir][:, None] / RHc)
+            * dn_dgamma[vir]
+        )
+
+        SUMG = np.sum(G[vir])
+        D_SUMG = np.sum(D_G[vir], axis=0)
+        D_FI = (
+            (1.0 - 2.0 * n)[:, None] * dn_dgamma
+            + D_G * (G - SUMG)[:, None]
+            + G[:, None] * (D_G - D_SUMG[None, :])
+        )
+        D_SUMF = np.sum(D_FI[vir], axis=0)
+        if np.sum(FI[vir]) == 0.0:
+            D_SUMF.fill(0.0)
+
+        D_Delta = np.zeros((nbf5, nbf5, nv))
+        D_Pi = np.zeros((nbf5, nbf5, nv))
+        D_nn = np.zeros((nbf5, nbf5, nv))
+        for k in range(nv):
+            D_Delta[occ, occ, k] = np.outer(D_G[occ, k], G[occ]) + np.outer(
+                G[occ], D_G[occ, k]
+            )
+            cross = (
+                np.outer(D_FI[occ, k], FI[vir]) + np.outer(FI[occ], D_FI[vir, k])
+            ) / SUMF
+            cross -= np.outer(FI[occ], FI[vir]) * D_SUMF[k] / SUMF**2
+            D_Delta[occ, vir, k] = cross
+            D_Delta[vir, occ, k] = cross.T
+            D_Delta[vir, vir, k] = np.outer(D_G[vir, k], G[vir]) + np.outer(
+                G[vir], D_G[vir, k]
+            )
+
+            D_F1 = (
+                np.outer(dn_dgamma[:, k], h)
+                + np.outer(n, dh_dgamma[:, k])
+                + D_Delta[:, :, k]
+            )
+            D_F2 = (
+                np.outer(dh_dgamma[:, k], n)
+                + np.outer(h, dn_dgamma[:, k])
+                + D_Delta[:, :, k]
+            )
+            D_CK = 0.5 * np.sqrt(F1 * F2) * (
+                np.divide(D_F1, F1, out=np.zeros_like(F1), where=np.abs(F1) > 0.0)
+                + np.divide(D_F2, F2, out=np.zeros_like(F2), where=np.abs(F2) > 0.0)
+            )
+            D_CK[vir, vir] *= -1.0
+            D_Pi[:, :, k] = -D_CK
+            D_nn[:, :, k] = np.outer(dn_dgamma[:, k], n) + np.outer(n, dn_dgamma[:, k])
+
+        # calcoccg multiplica por dos: aqui se almacena la mitad de la derivada completa.
+        Dcj12r = D_nn - D_Delta
+        Dck12r = 0.5 * (D_nn - D_Delta - D_Pi)
+        return Dcj12r, Dck12r
+
+    S_F = max(S_F_raw, 1e-7)
     D_S_F = np.zeros(nv)
     for k in prange(nv):
         D_S_F[k] = np.sum(dh_dgamma[occ, k])
+    if S_F_raw <= 1e-7:
+        D_S_F.fill(0.0)
 
     T = (1 - S_F) / S_F
     D_T = np.zeros(nv)

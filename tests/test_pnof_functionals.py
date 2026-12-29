@@ -133,10 +133,10 @@ def test_cjckd4_with_no1_positive_treats_active_strong_as_occupied(no1):
 
 
 # ---------------------------------------------------------------------------
-# Bugs conocidos en PNOF4
+# Regresiones de los limites S_F > 1 y S_F recortado en PNOF4
 # ---------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="CJCKD4 no implementa la rama S_F > 1 (SUMS > 1) de DoNOF")
+
 def test_cjckd4_sf_greater_than_one_keeps_delta_nonnegative():
     p = make_params(ipnof=4, no1=0, ndoc=4, nsoc=0, ncwo=1)
     x = np.full(4, 1.1)  # S_F ~ 1.59 > 1
@@ -147,8 +147,12 @@ def test_cjckd4_sf_greater_than_one_keeps_delta_nonnegative():
     cj, _ = pynof.CJCKD4(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo)
     assert np.all(cj <= 2.0 * np.outer(n, n) + 1e-12)
 
+    J_MO, K_MO, H_core = random_mo_integrals(p.nbf5, seed=11)
+    grad_analytic = pynof.calcoccg(x, J_MO, K_MO, H_core, p)
+    grad_fd = finite_diff_gradient(lambda g: pynof.calcocce(g, J_MO, K_MO, H_core, p), x)
+    np.testing.assert_allclose(grad_analytic, grad_fd, atol=1e-6, rtol=1e-5)
 
-@pytest.mark.xfail(strict=True, reason="der_CJCKD4 no anula D_S_F cuando S_F se recorta a 1e-7")
+
 def test_der_cjckd4_matches_fd_when_sf_clamped():
     p = make_params(ipnof=4, no1=0, ndoc=2, nsoc=0, ncwo=1, occ_method="Trigonometric")
     x = np.array([1e-4, 1e-4])  # S_F ~ 2e-8 < 1e-7
