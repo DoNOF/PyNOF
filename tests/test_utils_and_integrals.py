@@ -27,21 +27,85 @@ def test_param_invariants_and_set_ncwo():
     assert p.no0 == p.nbf - p.nbf5
 
 
-def test_param_remove_no1_trigonometric():
+@pytest.mark.parametrize("occ_method", ["Trigonometric", "Softmax"])
+@pytest.mark.parametrize("ncwo", [1, 2, 3])
+def test_param_remove_no1(occ_method, ncwo):
+    mol = make_h2o()
+    p = pynof.param(mol, "cc-pvdz")
+    p.occ_method = occ_method
+    p.no1 = 1
+    p.ndoc = p.nbeta - p.no1
+    p.ndns = p.ndoc + p.nsoc
+    p.set_ncwo(ncwo)
+
+    compute_gammas = (
+        pynof.compute_gammas_trigonometric
+        if occ_method == "Trigonometric"
+        else pynof.compute_gammas_softmax
+    )
+    gamma_0 = compute_gammas(p.ndoc, p.ncwo)
+    gamma_0 += np.linspace(0.0, 0.05 if occ_method == "Trigonometric" else 0.2, p.nv)
+    gamma_0_original = gamma_0.copy()
+    no1_old = p.no1
+    ndoc_old = p.ndoc
+    n_0, _ = pynof.ocupacion(
+        gamma_0, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method
+    )
+
+    gamma_1 = p.remove_no1(gamma_0)
+
+    assert p.no1 == 0
+    assert p.ndoc == p.nbeta
+    assert p.nbf5 == p.ndoc * (1 + ncwo) + p.nsoc
+    assert p.nv == p.ndoc * ncwo
+    assert gamma_1.shape == (p.nv,)
+    np.testing.assert_array_equal(gamma_0, gamma_0_original)
+
+    n_1, _ = pynof.ocupacion(
+        gamma_1, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method
+    )
+    assert np.all(np.isfinite(n_1))
+    np.testing.assert_allclose(n_1.sum(), n_0.sum(), atol=1e-10)
+
+    ndoc_new = p.ndoc
+    np.testing.assert_allclose(
+        n_1[no1_old : ndoc_new + p.nsoc],
+        n_0[no1_old : ndoc_new + p.nsoc],
+        atol=1e-12,
+    )
+    for j in range(ncwo):
+        old_start = ndoc_new + p.nsoc + j * ndoc_old
+        new_start = p.ndns + j * ndoc_new
+        np.testing.assert_allclose(
+            n_1[new_start : new_start + ndoc_old],
+            n_0[old_start : old_start + ndoc_old],
+            atol=1e-12,
+        )
+
+    gamma_guess = compute_gammas(ndoc_new, ncwo)
+    n_guess, _ = pynof.ocupacion(
+        gamma_guess, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method
+    )
+    np.testing.assert_allclose(n_1[:no1_old], n_guess[:no1_old], atol=1e-12)
+    for j in range(ncwo):
+        new_start = p.ndns + j * ndoc_new
+        new_slice = slice(new_start + ndoc_old, new_start + ndoc_new)
+        np.testing.assert_allclose(n_1[new_slice], n_guess[new_slice], atol=1e-12)
+
+
+def test_param_remove_no1_rejects_invalid_gamma_without_changing_params():
     mol = make_h2o()
     p = pynof.param(mol, "cc-pvdz")
     p.no1 = 1
     p.ndoc = p.nbeta - p.no1
     p.ndns = p.ndoc + p.nsoc
-    p.set_ncwo(1)
+    p.set_ncwo(2)
+    before = (p.no1, p.ndoc, p.ndns, p.nbf5, p.nv, p.nvar)
 
-    gamma_0 = pynof.compute_gammas_trigonometric(p.ndoc, p.ncwo)
-    gamma_new = p.remove_no1(gamma_0)
+    with pytest.raises(ValueError, match="gamma"):
+        p.remove_no1(np.zeros(p.nv + 1))
 
-    assert p.no1 == 0
-    assert p.ndoc == p.nbeta
-    assert gamma_new.size == gamma_0.size + 1
-    assert gamma_new.size == p.nv
+    assert before == (p.no1, p.ndoc, p.ndns, p.nbf5, p.nv, p.nvar)
 
 
 def test_invalid_active_space_is_rejected(workdir):

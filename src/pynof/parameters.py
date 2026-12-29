@@ -156,6 +156,16 @@ class param:
     def remove_no1(self, gamma=None):
 
         no1_old = self.no1
+        ndoc_old = self.ndoc
+
+        if gamma is not None:
+            gamma = np.asarray(gamma)
+            if gamma.ndim != 1 or gamma.size != self.nv:
+                raise ValueError(
+                    f"Expected a one-dimensional gamma with size {self.nv}, got shape {gamma.shape}"
+                )
+            if self.occ_method not in ("Trigonometric", "Softmax"):
+                raise ValueError("remove_no1 only supports Trigonometric or Softmax")
 
         no1 = 0  # Number of inactive doubly occupied orbitals | Se puede variar
         self.ndoc = self.nbeta - no1
@@ -169,6 +179,24 @@ class param:
         self.nv = self.ncwo * self.ndoc
         self.nvar = int(self.nbf * (self.nbf - 1) / 2) - int(self.no0 * (self.no0 - 1) / 2)
 
-        if not gamma is None:
-            gamma = np.concatenate((np.ones((no1_old)) * np.arccos(np.sqrt(2.0 * 0.999 - 1.0)), gamma))
-            return gamma
+        if gamma is None:
+            return None
+
+        from . import utils
+
+        ndoc_new = self.ndoc
+        if self.occ_method == "Trigonometric":
+            gamma_new = utils.compute_gammas_trigonometric(ndoc_new, self.ncwo)
+            gamma_new[no1_old:ndoc_new] = gamma[:ndoc_old]
+            for j in range(self.ncwo - 1):
+                old_start = (j + 1) * ndoc_old
+                new_start = (j + 1) * ndoc_new
+                gamma_new[new_start : new_start + ndoc_old] = gamma[old_start : old_start + ndoc_old]
+        else:
+            gamma_new = utils.compute_gammas_softmax(ndoc_new, self.ncwo)
+            for j in range(self.ncwo):
+                old_start = j * ndoc_old
+                new_start = j * ndoc_new
+                gamma_new[new_start : new_start + ndoc_old] = gamma[old_start : old_start + ndoc_old]
+
+        return gamma_new
