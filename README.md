@@ -16,9 +16,9 @@ conda create -y -n pynof
 conda activate pynof
 ~~~
 
-PyNOF uses [Psi4](https://psicode.org/installs/latest) for integrals, so it is necessary to install it first:
+PyNOF uses [PySCF](https://pyscf.org/) for integrals and HF guesses. Install it before installing PyNOF:
 ~~~
-conda install -y psi4 -c conda-forge/label/libint_dev -c conda-forge
+conda install -y pyscf -c conda-forge
 ~~~
 then, you can simply install PyNOF using pip
 ~~~
@@ -28,6 +28,11 @@ pip install pynof
 [Optional] Integrals transformations can benefit from a GPU. If available, just install [cupy](https://cupy.dev/)
 ~~~
 conda install -y -c conda-forge cupy
+~~~
+
+[Optional] Geometry optimization with DL-FIND requires the `libdlfind` package:
+~~~
+pip install "pynof[dlfind]"
 ~~~
 
 # :sunrise: Example
@@ -55,12 +60,12 @@ p.ipnof=8
 p.RI = True
 #p.gpu = True
 
-E,C,gamma,fmiug0 = pynof.compute_energy(mol,p)
+E,C,n,fmiug0 = pynof.compute_energy(mol,p)
 ~~~
 
-If everything worked, the job may be executed by
+Save the example above as `single_point.py` and execute it with:
 ~~~
-python -u test_energy.py
+python -u single_point.py
 ~~~
 
 *Note.* The first run may be slightly slow due to jit precompilation.
@@ -77,7 +82,7 @@ In the PyNOF folder, execute the following code
 ~~~
 conda create -y -n pynof
 conda activate pynof
-conda install -y psi4 -c conda-forge/label/libint_dev -c conda-forge
+conda install -y pyscf -c conda-forge
 conda install -y -c conda-forge cupy # Optional
 pip install -e .
 ~~~

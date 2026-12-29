@@ -1,8 +1,10 @@
+from contextlib import nullcontext, redirect_stdout
+from io import StringIO
+
 import numpy as np
 from scipy.linalg import eigh
 from time import time
 import pynof
-import psi4
 
 
 def _configure_ebi(p):
@@ -18,6 +20,7 @@ def _configure_ebi(p):
     if not 0 < p.ndoc < nv:
         raise ValueError("EBI requires active strong and virtual orbitals")
 
+    p.validate_orbital_counts()
     p.ndns = p.ndoc
     p.nbf5 = p.nbf
     p.no0 = 0
@@ -51,7 +54,7 @@ def compute_energy(
 
     if p.ipnof not in (0, 1, 2, 3, 4, 5, 6, 7, 8):
         raise ValueError(f"Unsupported PNOF{p.ipnof}")
-    if p.ipnof in (0, 1, 2, 3, 6) and p.nsoc != 0:
+    if p.ipnof in (0, 1, 2, 3, 4, 6) and p.nsoc != 0:
         raise ValueError(f"PNOF{p.ipnof} currently supports only closed-shell calculations")
 
     if p.occ_method == "EBI":
@@ -92,10 +95,6 @@ def compute_energy(
     # Nuclear Energy
     E_nuc = mol.nuclear_repulsion_energy()
 
-    # Selection of reference
-    if p.mul > 1:
-        psi4.set_options({"reference": "rohf"})
-
     # Guess de MO (C)
     if C is None:
         if guess == "Core" or guess == None:
@@ -106,12 +105,10 @@ def compute_energy(
             if fmiug0 is None:
                 fmiug0 = fmiug0guess
         else:
-            EHF, wfn_HF = psi4.energy(guess, molecule=mol, return_wfn=True)
-            EHF = EHF - E_nuc
-            C = wfn_HF.Ca().np
+            EHF, C = pynof.run_hf(wfn, guess, printmode)
     else:
         guess = None
-    C = pynof.check_ortho(C, S, p)
+    C = pynof.check_ortho(C, S, p, printmode)
 
     # Guess Occupation Numbers (n)
     if n is None:
@@ -196,20 +193,21 @@ def compute_energy(
         grad_orb = pynof.calcorbg(y, n, cj12, ck12, C, H, I, b_mnl, p)
         J_MO, K_MO, H_core = pynof.computeJKH_MO(C, H, I, b_mnl, p)
         grad_occ = pynof.calcoccg(gamma, J_MO, K_MO, H_core, p)
-        print(
-            "{:6d} {:6d} {:6d}   {:14.8f} {:14.8f} {:15.8f}      {:3.1e}    {:3.1e}   {}   {}".format(
-                i_ext,
-                nit_orb,
-                nit_occ,
-                E,
-                E + E_nuc,
-                E_diff,
-                np.linalg.norm(grad_orb),
-                np.linalg.norm(grad_occ),
-                success_orb,
-                success_occ,
+        if printmode:
+            print(
+                "{:6d} {:6d} {:6d}   {:14.8f} {:14.8f} {:15.8f}      {:3.1e}    {:3.1e}   {}   {}".format(
+                    i_ext,
+                    nit_orb,
+                    nit_occ,
+                    E,
+                    E + E_nuc,
+                    E_diff,
+                    np.linalg.norm(grad_orb),
+                    np.linalg.norm(grad_occ),
+                    success_orb,
+                    success_occ,
+                )
             )
-        )
 
         if p.orb_method == "ID":
             converged_orb = (
@@ -234,12 +232,14 @@ def compute_energy(
                 grad_orb = pynof.calcorbg(y, n, cj12, ck12, C, H, I, b_mnl, p)
                 J_MO, K_MO, H_core = pynof.computeJKH_MO(C, H, I, b_mnl, p)
                 grad_occ = pynof.calcoccg(gamma, J_MO, K_MO, H_core, p)
-                print("Increasing Gradient")
+                if printmode:
+                    print("Increasing Gradient")
                 last_iter = i_ext
                 Estored, Cstored, gammastored = E, C.copy(), gamma.copy()
                 C, gamma = pynof.perturb_solution(C, gamma, grad_orb, grad_occ, p)
             else:
-                print("Solution does not improve anymore")
+                if printmode:
+                    print("Solution does not improve anymore")
                 if Estored < E:
                     E, C, gamma = Estored, Cstored, gammastored
                 converged = True
@@ -255,7 +255,8 @@ def compute_energy(
     )
     cj12, ck12 = pynof.PNOFi_selector(n, p)
     E, elag, sumdiff, maxdiff = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12, ck12, p)
-    print("\nLagrage sumdiff {:3.1e} maxfdiff {:3.1e}".format(sumdiff, maxdiff))
+    if printmode:
+        print("\nLagrage sumdiff {:3.1e} maxfdiff {:3.1e}".format(sumdiff, maxdiff))
 
     if p.ipnof > 4:
         C, n, elag, perm = pynof.order_subspaces(
@@ -310,31 +311,36 @@ def compute_energy(
     pynof.fchk(p.title, wfn, mol, "Energy", E_t, elag, n, C, p)
 
     t2 = time()
-    print("Elapsed Time: {:10.2f} (Seconds)".format(t2 - t1))
+    if printmode:
+        print("Elapsed Time: {:10.2f} (Seconds)".format(t2 - t1))
 
-    if nofmp2:
-        pynof.nofmp2(n, C, H, I, b_mnl, E_nuc, p)
+    postprocessing_context = (
+        nullcontext() if printmode else redirect_stdout(StringIO())
+    )
+    with postprocessing_context:
+        if nofmp2:
+            pynof.nofmp2(n, C, H, I, b_mnl, E_nuc, p)
 
-    if mbpt:
-        pynof.mbpt(n, C, H, I, b_mnl, Dipole, E_nuc, E, p)
+        if mbpt:
+            pynof.mbpt(n, C, H, I, b_mnl, Dipole, E_nuc, E, p)
 
-    if ekt:
-        pynof.ext_koopmans(p, elag, n, C=C, S=S)
+        if ekt:
+            pynof.ext_koopmans(p, elag, n, C=C, S=S)
 
-    if mulliken_pop:
-        pynof.mulliken_pop(p, wfn, n, C, S)
+        if mulliken_pop:
+            pynof.mulliken_pop(p, wfn, n, C, S)
 
-    if lowdin_pop:
-        pynof.lowdin_pop(p, wfn, n, C, S)
+        if lowdin_pop:
+            pynof.lowdin_pop(p, wfn, n, C, S)
 
-    if m_diagnostic:
-        pynof.M_diagnostic(p, n)
+        if m_diagnostic:
+            pynof.M_diagnostic(p, n)
 
-    if erpa:
-        pynof.ERPA(wfn, mol, n, C, H, I, b_mnl, cj12, ck12, elag, p)
+        if erpa:
+            pynof.ERPA(wfn, mol, n, C, H, I, b_mnl, cj12, ck12, elag, p)
 
-    if iter_erpa > 0:
-        pynof.iterative_ERPA0(wfn, mol, n, C, H, I, b_mnl, cj12, ck12, elag, iter_erpa, p)
+        if iter_erpa > 0:
+            pynof.iterative_ERPA0(wfn, mol, n, C, H, I, b_mnl, cj12, ck12, elag, iter_erpa, p)
 
     if gradients:
         grad = pynof.compute_geom_gradients(wfn, mol, n, C, cj12, ck12, elag, p)

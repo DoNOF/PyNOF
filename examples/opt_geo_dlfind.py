@@ -29,6 +29,4 @@ dlf_get_params = make_dlf_get_params(
     #                                         printl=6     # level of detail in prints of dlfind
 )
 
-C,n=pynof.read_C(p.title),pynof.read_n(p.title)
-
-pynof.optgeo_dlfind(mol, p,C=C,n=n, dlf_get_params=dlf_get_params)
+pynof.optgeo_dlfind(mol, p, dlf_get_params=dlf_get_params)

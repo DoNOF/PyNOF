@@ -1,15 +1,16 @@
 import numpy as np
-import psi4
+
+from .pyscf_interface import build_wavefunction
 
 
 class param:
 
     def __init__(self, mol, basname):
 
-        psi4.set_options({"basis": basname})
-
-        # Paramdetros del sistema
-        self.wfn = wfn = psi4.core.Wavefunction.build(mol, psi4.core.get_global_option("basis"))
+        self.basis = basname
+        self.auxbasis = None
+        self.wfn = wfn = build_wavefunction(mol, basname)
+        mol = wfn.molecule()
 
         # Parámetros
         self.natoms = mol.natom()
@@ -121,6 +122,19 @@ class param:
             self.nzerosr = 2
             self.nzerosm = abs(int(np.log10(self.threshl))) + 2
 
+    def validate_orbital_counts(self):
+        counts = (
+            self.no1, self.ndoc, self.nsoc, self.ndns,
+            self.ncwo, self.nac, self.nbf5, self.nv, self.no0,
+        )
+        if any(
+            not isinstance(count, (int, np.integer)) or count < 0
+            for count in counts
+        ):
+            raise ValueError(
+                "Invalid active space: orbital counts must be non-negative integers"
+            )
+
     def validate_active_space(self):
         if self.ndoc > 0 and self.ncwo < 1:
             raise ValueError("ncwo must be >= 1 when ndoc > 0")
@@ -128,6 +142,22 @@ class param:
             raise ValueError(
                 f"Invalid active space: expected nbf5 <= nbf, got nbf5={self.nbf5}, nbf={self.nbf}"
             )
+
+        self.validate_orbital_counts()
+        checks = (
+            ("no1 + ndoc == nbeta", self.no1 + self.ndoc, self.nbeta),
+            ("nbeta + nsoc == nalpha", self.nbeta + self.nsoc, self.nalpha),
+            ("ndns == ndoc + nsoc", self.ndns, self.ndoc + self.nsoc),
+            ("nac == ndoc * (1 + ncwo)", self.nac, self.ndoc * (1 + self.ncwo)),
+            ("nbf5 == no1 + nac + nsoc", self.nbf5, self.no1 + self.nac + self.nsoc),
+            ("nv == ndoc * ncwo", self.nv, self.ndoc * self.ncwo),
+            ("no0 == nbf - nbf5", self.no0, self.nbf - self.nbf5),
+        )
+        for relation, actual, expected in checks:
+            if actual != expected:
+                raise ValueError(
+                    f"Invalid active space: {relation} failed ({actual} != {expected})"
+                )
 
     def set_ncwo(self, ncwo):
         # if(self.ne==2):

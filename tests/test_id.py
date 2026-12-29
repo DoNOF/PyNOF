@@ -3,8 +3,8 @@
 from types import SimpleNamespace
 
 import numpy as np
-import psi4
 import pytest
+from pyscf import scf
 from scipy.linalg import eigh
 
 import pynof
@@ -89,7 +89,10 @@ def test_compute_energy_rejects_reduced_fmiug0_before_integrals(workdir, monkeyp
 def test_hfidr_converges_energy_and_lagrange(workdir, maker, scaling):
     mol = maker()
     p = pynof.param(mol, "sto-3g")
-    E_psi4 = psi4.energy("HF", molecule=mol)
+    mf = scf.RHF(pynof.as_pyscf_mol(p.wfn))
+    mf.verbose = 0
+    E_pyscf = mf.kernel()
+    assert mf.converged
     p.scaling = scaling
     S, _, _, H, I, b_mnl, _ = pynof.compute_integrals(p.wfn, mol, p)
     _, C0 = eigh(H, S)
@@ -100,7 +103,7 @@ def test_hfidr_converges_energy_and_lagrange(workdir, maker, scaling):
 
     maxdiff = _hf_residual(C, H, I, b_mnl, p)
     assert maxdiff < p.threshl
-    assert E + mol.nuclear_repulsion_energy() == pytest.approx(E_psi4, abs=2e-4)
+    assert E + mol.nuclear_repulsion_energy() == pytest.approx(E_pyscf, abs=2e-4)
     assert np.max(np.abs(C - C0)) > 1e-3
     assert fmiug0.shape == (p.nbf,)
 
@@ -260,7 +263,7 @@ def test_id_waits_for_measured_external_energy_change(workdir, monkeypatch):
         "compute_integrals",
         lambda *args: (np.eye(2), None, None, np.zeros((2, 2)), None, None, None),
     )
-    monkeypatch.setattr(pynof, "check_ortho", lambda C, S, p: C)
+    monkeypatch.setattr(pynof, "check_ortho", lambda C, S, p, printmode=True: C)
     monkeypatch.setattr(pynof, "calcorbg", lambda *args: np.zeros(p.nvar))
     monkeypatch.setattr(pynof, "computeJKH_MO", lambda *args: (None, None, None))
     monkeypatch.setattr(pynof, "calcoccg", lambda *args: np.zeros(p.nv))
@@ -497,7 +500,7 @@ def test_id_checks_residual_after_occupation_update(workdir, monkeypatch):
         "compute_integrals",
         lambda *args: (np.eye(2), None, None, np.zeros((2, 2)), None, None, None),
     )
-    monkeypatch.setattr(pynof, "check_ortho", lambda C, S, p: C)
+    monkeypatch.setattr(pynof, "check_ortho", lambda C, S, p, printmode=True: C)
     monkeypatch.setattr(pynof, "calcorbg", lambda *args: np.zeros(p.nvar))
     monkeypatch.setattr(pynof, "computeJKH_MO", lambda *args: (None, None, None))
     monkeypatch.setattr(pynof, "calcoccg", lambda *args: np.zeros(p.nv))

@@ -1,9 +1,12 @@
 from time import time
 from scipy.linalg import eig, eigh
-import psi4
+from pyscf import df, scf
+from pyscf.grad.rhf import grad_nuc
 import numpy as np
 from numba import prange, njit
 import pynof
+
+from .pyscf_interface import _validate_calculation_mol, as_pyscf_mol
 
 try:
     import cupy as cp
@@ -12,41 +15,27 @@ except:
 
 
 def compute_integrals(wfn, mol, p):
-    """Compute S, T, V, H and 2c,3c,4c-ERIs"""
+    """Compute S, T, V, H and 2c,3c,4c-ERIs with PySCF."""
+    mol = as_pyscf_mol(wfn)
+    _validate_calculation_mol(mol)
 
-    # Integrador
-    mints = psi4.core.MintsHelper(wfn.basisset())
-
-    # Overlap, Kinetics, Potential
-    S = np.asarray(mints.ao_overlap())
-    T = np.asarray(mints.ao_kinetic())
-    V = np.asarray(mints.ao_potential())
+    S = mol.intor_symmetric("int1e_ovlp")
+    T = mol.intor_symmetric("int1e_kin")
+    V = mol.intor_symmetric("int1e_nuc")
     H = T + V
 
-    Dipole = np.asarray(mints.ao_dipole())
+    # Keep PyNOF's historical <-r> tensor convention.
+    Dipole = -mol.intor_symmetric("int1e_r", comp=3)
 
     I = []
     b_mnl = []
     if not p.RI:
-        # Integrales de Repulsión Electrónica, ERIs (mu nu | sigma lambda)
-        I = np.asarray(mints.ao_eri())
+        I = mol.intor("int2e", aosym="s1")
     else:
-
-        orb = wfn.basisset()
-        aux = psi4.core.BasisSet.build(mol, "DF_BASIS_SCF", "", "JKFIT", orb.blend())
-        zero_bas = psi4.core.BasisSet.zero_ao_basis_set()
-
-        mnk = np.transpose(mints.ao_eri(aux, zero_bas, orb, orb))
-        # Ppq = mints.ao_eri(orb, orb, aux, zero_bas)
-
-        metric = mints.ao_eri(aux, zero_bas, aux, zero_bas)
-        metric.power(-0.5, 1.0e-14)
+        _, mnP, metric = _ri_data(mol, getattr(p, "auxbasis", None))
         p.nbfaux = metric.shape[0]
-
-        mnk = np.squeeze(mnk)
-        metric = np.squeeze(metric)
-
-        b_mnl = np.einsum("mnk,kl->mnl", mnk, metric, optimize=True)
+        metric_inv_sqrt = _metric_inverse_sqrt(metric)
+        b_mnl = np.einsum("mnP,PQ->mnQ", mnP, metric_inv_sqrt, optimize=True)
 
     if p.gpu:
         I = cp.array(I)
@@ -55,10 +44,51 @@ def compute_integrals(wfn, mol, p):
     return S, T, V, H, I, b_mnl, Dipole
 
 
+def _ri_data(mol, auxbasis=None):
+    """Return the auxiliary molecule, three-center ERIs and metric."""
+    auxmol = df.addons.make_auxmol(mol, auxbasis)
+    mnP = df.incore.aux_e2(mol, auxmol, intor="int3c2e", aosym="s1")
+    metric = auxmol.intor("int2c2e", aosym="s1")
+    return auxmol, mnP, metric
+
+
+def _metric_inverse_sqrt(metric):
+    eigval, eigvec = np.linalg.eigh(metric)
+    safe_eigval = np.maximum(eigval, 1e-14)
+    factors = np.where(eigval > 1e-14, safe_eigval**-0.5, 0.0)
+    return (eigvec * factors) @ eigvec.T
+
+
+def _metric_inverse_sqrt_derivative(metric, derivative):
+    """Derivative of V^-1/2 using divided differences in its eigenbasis."""
+    eigval, eigvec = np.linalg.eigh(metric)
+    retained = eigval > 1e-14
+    safe_eigval = np.maximum(eigval, 1e-14)
+    factors = np.where(retained, safe_eigval**-0.5, 0.0)
+    derivatives = np.where(retained, -0.5 * safe_eigval**-1.5, 0.0)
+
+    delta = eigval[:, None] - eigval[None, :]
+    scale = np.maximum(1.0, np.maximum(abs(eigval[:, None]), abs(eigval[None, :])))
+    degenerate = abs(delta) <= 1e-12 * scale
+    coefficients = np.empty_like(delta)
+    np.divide(
+        factors[:, None] - factors[None, :],
+        delta,
+        out=coefficients,
+        where=~degenerate,
+    )
+    average_derivative = 0.5 * (derivatives[:, None] + derivatives[None, :])
+    coefficients[degenerate] = average_derivative[degenerate]
+
+    derivative_eig = np.einsum("pi,xpq,qj->xij", eigvec, derivative, eigvec, optimize=True)
+    derivative_eig *= coefficients[None, :, :]
+    return np.einsum("pi,xij,qj->xpq", eigvec, derivative_eig, eigvec, optimize=True)
+
+
 def compute_dipole(mol, n, C, Dipole, p, origin=None):
     """Return electronic, nuclear and total dipole vectors in atomic units.
 
-    Psi4 ao_dipole() contains -r about (0, 0, 0). Shifting the electronic
+    The integral tensor contains -r about (0, 0, 0). Shifting the electronic
     term to origin therefore adds Ne*origin. Coordinates are in bohr.
     """
     coords, masses, _, charges, _ = mol.to_arrays()
@@ -73,7 +103,7 @@ def compute_dipole(mol, n, C, Dipole, p, origin=None):
         "p,mp,np->mn", n[: p.nbf5], C_active, C_active, optimize=True
     )
 
-    # Psi4 stores <-r>, so the electronic contraction has a positive sign.
+    # The backend stores <-r>, so the electronic contraction has a positive sign.
     electronic = np.einsum("qmn,mn->q", Dipole, density, optimize=True)
     electronic += p.ne * origin
     nuclear = np.einsum("A,Aq->q", charges, coords - origin, optimize=True)
@@ -81,121 +111,137 @@ def compute_dipole(mol, n, C, Dipole, p, origin=None):
     return electronic, nuclear, electronic + nuclear
 
 
+def _add_center_block(total, values, axis, start, stop):
+    """Add the AO block associated with one atomic center."""
+    index = [slice(None)] * values.ndim
+    index[axis] = slice(start, stop)
+    total[tuple(index)] += values[tuple(index)]
+
+
+def _full_eri_derivative(mol, iatom):
+    """Nuclear derivative of the full ERI tensor for one atom."""
+    raw = -mol.intor("int2e_ip1", comp=3, aosym="s1")
+    start, stop = mol.aoslice_by_atom()[iatom, 2:]
+    derivative = np.zeros_like(raw)
+    permutations = (
+        (0, 1, 2, 3),
+        (1, 0, 2, 3),
+        (2, 3, 0, 1),
+        (3, 2, 1, 0),
+    )
+    for permutation in permutations:
+        axes = (0,) + tuple(i + 1 for i in permutation)
+        values = raw.transpose(axes)
+        axis = 1 + permutation.index(0)
+        _add_center_block(derivative, values, axis, start, stop)
+    return derivative
+
+
+def _ri_center_derivatives(mol, auxmol, iatom):
+    """Nuclear derivatives of the RI three-center integrals and metric."""
+    raw_m = -df.incore.aux_e2(
+        mol, auxmol, intor="int3c2e_ip1", comp=3, aosym="s1"
+    )
+    raw_p = -df.incore.aux_e2(
+        mol, auxmol, intor="int3c2e_ip2", comp=3, aosym="s1"
+    )
+    raw_v = -auxmol.intor("int2c2e_ip1", comp=3, aosym="s1")
+
+    start, stop = mol.aoslice_by_atom()[iatom, 2:]
+    aux_start, aux_stop = auxmol.aoslice_by_atom()[iatom, 2:]
+
+    d_m = np.zeros_like(raw_m)
+    for permutation in ((0, 1, 2), (1, 0, 2)):
+        axes = (0,) + tuple(i + 1 for i in permutation)
+        values = raw_m.transpose(axes)
+        axis = 1 + permutation.index(0)
+        _add_center_block(d_m, values, axis, start, stop)
+    _add_center_block(d_m, raw_p, 3, aux_start, aux_stop)
+
+    d_v = np.zeros_like(raw_v)
+    for permutation in ((0, 1), (1, 0)):
+        axes = (0,) + tuple(i + 1 for i in permutation)
+        values = raw_v.transpose(axes)
+        axis = 1 + permutation.index(0)
+        _add_center_block(d_v, values, axis, aux_start, aux_stop)
+
+    return d_m, d_v
+
+
+def _geometry_rdm2(n, C, cj12, ck12, n_diagonal, p):
+    active = C[:, : p.nbf5]
+    RDM2 = np.einsum(
+        "pq,mp,np,sq,lq->mnsl", cj12, active, active, active, active, optimize=True
+    )
+    RDM2 += np.einsum(
+        "p,mp,np,sp,lp->mnsl",
+        n_diagonal[: p.nbeta],
+        C[:, : p.nbeta],
+        C[:, : p.nbeta],
+        C[:, : p.nbeta],
+        C[:, : p.nbeta],
+        optimize=True,
+    )
+    RDM2 += np.einsum(
+        "p,mp,np,sp,lp->mnsl",
+        n_diagonal[p.nalpha : p.nbf5],
+        C[:, p.nalpha : p.nbf5],
+        C[:, p.nalpha : p.nbf5],
+        C[:, p.nalpha : p.nbf5],
+        C[:, p.nalpha : p.nbf5],
+        optimize=True,
+    )
+    RDM2 -= np.einsum(
+        "pq,mp,lp,sq,nq->mnsl", ck12, active, active, active, active, optimize=True
+    )
+    return RDM2
+
+
 def compute_geom_gradients(wfn, mol, n, C, cj12, ck12, elag, p):
-
-    mints = psi4.core.MintsHelper(wfn.basisset())
-
-    RDM1 = 2 * np.einsum("p,mp,np->mn", n, C[:, : p.nbf5], C[:, : p.nbf5], optimize=True)
+    mol = as_pyscf_mol(wfn)
+    _validate_calculation_mol(mol)
+    active = C[:, : p.nbf5]
+    RDM1 = 2 * np.einsum("p,mp,np->mn", n, active, active, optimize=True)
     n_diagonal = pynof.diagonal_coulomb_weights(n, p)
     lag = 2 * np.einsum("mq,qp,np->mn", C, elag, C, optimize=True)
+    grad = grad_nuc(mol)
 
-    grad = np.zeros((p.natoms, 3))
-
-    grad += np.array(mol.nuclear_repulsion_energy_deriv1())
+    mf = scf.ROHF(mol) if mol.spin else scf.RHF(mol)
+    mf_grad = mf.nuc_grad_method()
+    hcore_derivative = mf_grad.hcore_generator(mol)
+    overlap_derivative = mf_grad.get_ovlp(mol)
 
     for i in range(p.natoms):
-        dSx, dSy, dSz = np.array(mints.ao_oei_deriv1("OVERLAP", i))
-        grad[i, 0] -= np.einsum("mn,mn->", lag, dSx, optimize=True)
-        grad[i, 1] -= np.einsum("mn,mn->", lag, dSy, optimize=True)
-        grad[i, 2] -= np.einsum("mn,mn->", lag, dSz, optimize=True)
+        start, stop = mol.aoslice_by_atom()[i, 2:]
+        d_s = np.zeros_like(overlap_derivative)
+        _add_center_block(d_s, overlap_derivative, 1, start, stop)
+        _add_center_block(d_s, overlap_derivative.transpose(0, 2, 1), 2, start, stop)
+        grad[i] += np.einsum("xmn,mn->x", hcore_derivative(i), RDM1, optimize=True)
+        grad[i] -= np.einsum("xmn,mn->x", d_s, lag, optimize=True)
 
-        dTx, dTy, dTz = np.array(mints.ao_oei_deriv1("KINETIC", i))
-        grad[i, 0] += np.einsum("mn,mn->", RDM1, dTx, optimize=True)
-        grad[i, 1] += np.einsum("mn,mn->", RDM1, dTy, optimize=True)
-        grad[i, 2] += np.einsum("mn,mn->", RDM1, dTz, optimize=True)
-
-        dVx, dVy, dVz = np.array(mints.ao_oei_deriv1("POTENTIAL", i))
-        grad[i, 0] += np.einsum("mn,mn->", RDM1, dVx, optimize=True)
-        grad[i, 1] += np.einsum("mn,mn->", RDM1, dVy, optimize=True)
-        grad[i, 2] += np.einsum("mn,mn->", RDM1, dVz, optimize=True)
-
-    np.fill_diagonal(cj12, 0)  # Remove diag.
-    np.fill_diagonal(ck12, 0)  # Remove diag.
+    np.fill_diagonal(cj12, 0)
+    np.fill_diagonal(ck12, 0)
+    RDM2 = _geometry_rdm2(n, C, cj12, ck12, n_diagonal, p)
 
     if not p.RI:
-
-        RDM2 = np.einsum(
-            "pq,mp,np,sq,lq->mnsl", cj12, C[:, : p.nbf5], C[:, : p.nbf5], C[:, : p.nbf5], C[:, : p.nbf5], optimize=True
-        )
-        RDM2 += np.einsum(
-            "p,mp,np,sp,lp->mnsl",
-            n_diagonal[: p.nbeta],
-            C[:, : p.nbeta],
-            C[:, : p.nbeta],
-            C[:, : p.nbeta],
-            C[:, : p.nbeta],
-            optimize=True,
-        )
-        RDM2 += np.einsum(
-            "p,mp,np,sp,lp->mnsl",
-            n_diagonal[p.nalpha : p.nbf5],
-            C[:, p.nalpha : p.nbf5],
-            C[:, p.nalpha : p.nbf5],
-            C[:, p.nalpha : p.nbf5],
-            C[:, p.nalpha : p.nbf5],
-            optimize=True,
-        )
-        RDM2 -= np.einsum(
-            "pq,mp,lp,sq,nq->mnsl", ck12, C[:, : p.nbf5], C[:, : p.nbf5], C[:, : p.nbf5], C[:, : p.nbf5], optimize=True
-        )
-
         for i in range(p.natoms):
-            derix, deriy, deriz = np.array(mints.ao_tei_deriv1(i))
-            grad[i, 0] += np.einsum("mnsl,mnsl->", RDM2, derix, optimize=True)
-            grad[i, 1] += np.einsum("mnsl,mnsl->", RDM2, deriy, optimize=True)
-            grad[i, 2] += np.einsum("mnsl,mnsl->", RDM2, deriz, optimize=True)
-
+            derivative = _full_eri_derivative(mol, i)
+            grad[i] += np.einsum("mnsl,xmnsl->x", RDM2, derivative, optimize=True)
     else:
-
-        orb = wfn.basisset()
-        aux = psi4.core.BasisSet.build(mol, "DF_BASIS_SCF", "", "JKFIT", orb.blend())
-        mints.set_basisset("aux", aux)
-        zero_bas = psi4.core.BasisSet.zero_ao_basis_set()
-
-        mnP = np.transpose(mints.ao_eri(aux, zero_bas, orb, orb))
-        mnP = np.squeeze(mnP)
-
-        metric = mints.ao_eri(aux, zero_bas, aux, zero_bas)
-        metric.power(-1.0, 1.0e-14)
-        metric = np.squeeze(metric)
-
-        tmp1 = np.einsum("mp,mnP->pnP", C[:, : p.nbf5], mnP, optimize=True)
-        tmp1 = np.einsum("nq,pnP->pqP", C[:, : p.nbf5], tmp1, optimize=True)
-        tmp1 = np.einsum("pqP,PQ->pqQ", tmp1, metric, optimize=True)
-        tmp2 = np.einsum("pq,pqQ->pqQ", -ck12, tmp1, optimize=True)
-        tmp3 = np.einsum("sq,pqQ->psQ", C[:, : p.nbf5], tmp2, optimize=True)
-        val1 = np.einsum("lp,psQ->lsQ", C[:, : p.nbf5], tmp3, optimize=True)
-        tmp3 = None
-        val2 = np.einsum("pqQ,pqR->QR", tmp1, tmp2, optimize=True)
-
-        tmp2 = np.einsum("pq,ppQ->qQ", cj12, tmp1, optimize=True)
-        val1 += np.einsum("sq,lq,qQ->slQ", C[:, : p.nbf5], C[:, : p.nbf5], tmp2, optimize=True)
-        val2 += np.einsum("qqQ,qR->QR", tmp1, tmp2, optimize=True)
-
-        tmp2 = np.einsum(
-            "p,ppQ->pQ", n_diagonal[: p.nbeta], tmp1[: p.nbeta, : p.nbeta], optimize=True
-        )
-        val1 += np.einsum("lp,sp,pQ->lsQ", C[:, : p.nbeta], C[:, : p.nbeta], tmp2, optimize=True)
-        val2 += np.einsum("ppQ,pR->QR", tmp1[: p.nbeta, : p.nbeta], tmp2, optimize=True)
-
-        tmp2 = np.einsum(
-            "p,ppQ->pQ",
-            n_diagonal[p.nalpha : p.nbf5],
-            tmp1[p.nalpha : p.nbf5, p.nalpha : p.nbf5],
-            optimize=True,
-        )
-        val1 += np.einsum("lp,sp,pQ->lsQ", C[:, p.nalpha : p.nbf5], C[:, p.nalpha : p.nbf5], tmp2, optimize=True)
-        val2 += np.einsum("ppQ,pR->QR", tmp1[p.nalpha : p.nbf5, p.nalpha : p.nbf5], tmp2, optimize=True)
-
+        auxmol, mnP, metric = _ri_data(mol, getattr(p, "auxbasis", None))
+        metric_inv_sqrt = _metric_inverse_sqrt(metric)
+        B = np.einsum("mnP,PQ->mnQ", mnP, metric_inv_sqrt, optimize=True)
         for i in range(p.natoms):
-            d3x, d3y, d3z = np.array(mints.ao_3center_deriv1(i, "aux"))
-            d2x, d2y, d2z = np.array(mints.ao_metric_deriv1(i, "aux"))
-            grad[i, 0] += 2 * np.einsum("lsQ,Qsl->", val1, d3x, optimize=True)
-            grad[i, 0] -= np.einsum("QR,QR->", val2, d2x, optimize=True)
-            grad[i, 1] += 2 * np.einsum("lsQ,Qsl->", val1, d3y, optimize=True)
-            grad[i, 1] -= np.einsum("QR,QR->", val2, d2y, optimize=True)
-            grad[i, 2] += 2 * np.einsum("lsQ,Qsl->", val1, d3z, optimize=True)
-            grad[i, 2] -= np.einsum("QR,QR->", val2, d2z, optimize=True)
+            d_m, d_v = _ri_center_derivatives(mol, auxmol, i)
+            d_metric = _metric_inverse_sqrt_derivative(metric, d_v)
+            d_b = np.einsum("xmnP,PQ->xmnQ", d_m, metric_inv_sqrt, optimize=True)
+            d_b += np.einsum("mnP,xPQ->xmnQ", mnP, d_metric, optimize=True)
+            grad[i] += np.einsum(
+                "mnsl,xmnR,slR->x", RDM2, d_b, B, optimize=True
+            )
+            grad[i] += np.einsum(
+                "mnsl,mnR,xslR->x", RDM2, B, d_b, optimize=True
+            )
 
     return grad
 

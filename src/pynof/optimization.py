@@ -2,7 +2,6 @@ import functools
 from time import time
 
 import numpy as np
-import psi4
 from numpy.linalg import norm
 from scipy.optimize import minimize
 
@@ -21,14 +20,6 @@ def _print_geometry(symbols, coords, title):
     print("=" * len(title))
     for symbol, xyz in zip(symbols, coords):
         print("{:s} {:10.4f} {:10.4f} {:10.4f}".format(symbol, xyz[0], xyz[1], xyz[2]))
-
-
-def coords_to_string(symbols, coords, charge=0, mul=1):
-    xyz = f"{charge} {mul} \n"
-    for symbol, coord in zip(symbols, coords):
-        xyz += f"{symbol} {coord[0]} {coord[1]} {coord[2]}\n"
-    xyz += "units bohr \n"
-    return xyz
 
 
 def optgeo(mol, p, C=None, n=None, fmiug0=None, method="CG", **minimize_kwargs):
@@ -70,7 +61,7 @@ def optgeo(mol, p, C=None, n=None, fmiug0=None, method="CG", **minimize_kwargs):
     energy_optgeo(final_geometry.reshape(-1), symbols, p, printmode=True, state=restart)
 
     _print_geometry(symbols, final_geometry, "Final Geometry (Bohrs)")
-    _print_geometry(symbols, final_geometry * 0.529177, "Final Geometry (Angstroms)")
+    _print_geometry(symbols, final_geometry * pynof.BOHR_PER_ANGSTROM, "Final Geometry (Angstroms)")
 
     return final_geometry
 
@@ -81,11 +72,12 @@ def energy_optgeo(coords, symbols, p, C=None, n=None, printmode=False, fmiug0=No
     if printmode:
         _print_geometry(symbols, coords, "Iter Geometry (Bohrs)")
 
-    xyz = coords_to_string(symbols, coords, charge=p.charge, mul=p.mul)
-    mol = pynof.molecule(xyz)
+    native = pynof.as_pyscf_mol(p.wfn).copy()
+    native.set_geom_(coords, unit="Bohr", inplace=True)
+    mol = pynof.Molecule(native)
 
     # Parametros del sistema
-    p.wfn = psi4.core.Wavefunction.build(mol, psi4.core.get_global_option("basis"))
+    p.wfn = pynof.build_wavefunction(mol, p.basis)
 
     if state is not None:
         C = state.get("C", C)
@@ -209,13 +201,13 @@ def optgeo_dlfind(mol, p, C=None, n=None, fmiug0=None, dlf_get_params=None,ncons
     niter = len(traj_energies)
 
     _print_geometry(symbols, final_geometry, "Final Geometry (Bohrs)")
-    _print_geometry(symbols, final_geometry * 0.529177, "Final Geometry (Angstroms)")
+    _print_geometry(symbols, final_geometry * pynof.BOHR_PER_ANGSTROM, "Final Geometry (Angstroms)")
     
      
     with open(p.title+"_final.xyz","w") as f:
         print(f"{p.natoms}",file=f)
         print(" ",file=f)
-        for symbol, xyz in zip(symbols, final_geometry * 0.529177):
+        for symbol, xyz in zip(symbols, final_geometry * pynof.BOHR_PER_ANGSTROM):
             print("{:s} {:10.4f} {:10.4f} {:10.4f}".format(symbol, xyz[0], xyz[1], xyz[2]),file=f)
 
     return final_geometry

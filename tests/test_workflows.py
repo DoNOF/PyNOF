@@ -10,6 +10,20 @@ from conftest import make_h2, make_h2o, make_lih
 BOHR_PER_ANGSTROM = 1.0 / 0.529177210903
 
 
+def _read_fchk_array(text, label):
+    lines = text.splitlines()
+    header = next(i for i, line in enumerate(lines) if line.startswith(label))
+    size = int(lines[header].split()[-1])
+    values = []
+    for line in lines[header + 1 :]:
+        values.extend(float(value) for value in line.split())
+        if len(values) == size:
+            return np.array(values)
+        if len(values) > size:
+            break
+    raise AssertionError(f"Incomplete FCHK array: {label}")
+
+
 def _run_h2(basis="sto-3g", ipnof=8, occ_method="Trigonometric", orb_method="ID", ri=False, gradients=False, **opts):
     mol = make_h2(opts.pop("r", 0.74))
     p = pynof.param(mol, basis)
@@ -43,7 +57,7 @@ def test_h2_sto3g_trig_and_softmax_converge_to_same_energy(workdir, ipnof):
     np.testing.assert_allclose(n_sm, n_trig, atol=1e-3)
 
 
-def test_h2_id_vs_adam_restart_and_fchk(workdir):
+def test_h2_id_vs_adam_restart_and_fchk(workdir, capsys, monkeypatch):
     _, _, (E_id, C_id, n_id, fmiug0_id) = _run_h2(
         ipnof=8, occ_method="Softmax", orb_method="ID", title="h2_id"
     )
@@ -61,8 +75,24 @@ def test_h2_id_vs_adam_restart_and_fchk(workdir):
     p_rst.occ_method = "Softmax"
     p_rst.orb_method = "ID"
     p_rst.title = "h2_rst"
+    postprocessing_names = (
+        "nofmp2", "mbpt", "ext_koopmans", "mulliken_pop",
+        "lowdin_pop", "M_diagnostic", "ERPA", "iterative_ERPA0",
+    )
+    postprocessing_calls = []
+
+    def make_fake_postprocessor(name):
+        def fake(*args, **kwargs):
+            postprocessing_calls.append(name)
+            print(name)
+        return fake
+
+    for name in postprocessing_names:
+        monkeypatch.setattr(pynof, name, make_fake_postprocessor(name))
     E_rst, _, _, _ = pynof.compute_energy(
-        mol, p_rst, C=C_id, n=n_id, fmiug0=fmiug0_id, printmode=False
+        mol, p_rst, C=C_id, n=n_id, fmiug0=fmiug0_id, printmode=False,
+        nofmp2=True, mbpt=True, ekt=True, mulliken_pop=True,
+        lowdin_pop=True, m_diagnostic=True, erpa=True, iter_erpa=1,
     )
     assert E_rst == pytest.approx(E_id, abs=1e-6)
 
@@ -72,6 +102,149 @@ def test_h2_id_vs_adam_restart_and_fchk(workdir):
     assert "Alpha MO coefficients" in fchk
     assert "Natural orbital occupancies" in fchk
     assert fchk.endswith("\n")
+    assert postprocessing_calls == list(postprocessing_names)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("cart", [False, True])
+def test_fchk_preserves_pyscf_contractions_and_gaussian_ao_order(workdir, cart):
+    from pyscf import gto
+    from pyscf.tools.molden import order_ao_index
+
+    mol = make_h2o()
+    native = pynof.as_pyscf_mol(mol)
+    native.cart = cart
+    native.build(dump_input=False, parse_arg=False)
+    p = pynof.param(mol, "cc-pvdz")
+    native = pynof.as_pyscf_mol(p.wfn)
+    S = native.intor_symmetric("int1e_ovlp")
+    C = pynof.orthonormalize(np.random.default_rng(4).normal(size=(p.nbf, p.nbf)), S)
+    n = np.zeros(p.nbf5)
+    n[: p.nbeta] = 1.0
+
+    filename = workdir / f"h2o_cart_{cart}"
+    pynof.fchk(
+        str(filename), p.wfn, mol, "Energy", -76.0,
+        np.diag(np.linspace(-1.0, 1.0, p.nbf)), n, C, p,
+    )
+    text = filename.with_suffix(".fchk").read_text()
+
+    def scalar(label):
+        line = next(line for line in text.splitlines() if line.startswith(label))
+        return int(line.split()[-1])
+
+    contractions = [
+        (ishell, ictr)
+        for ishell in range(native.nbas)
+        for ictr in range(native.bas_nctr(ishell))
+    ]
+    assert scalar("Number of contracted shells") == len(contractions)
+    assert scalar("Number of primitive shells") == sum(
+        native.bas_nprim(ishell) for ishell, _ in contractions
+    )
+
+    expected_coefficients = []
+    for ishell, ictr in contractions:
+        center = int(native._bas[ishell, gto.ATOM_OF])
+        local_shell = np.count_nonzero(native._bas[:ishell, gto.ATOM_OF] == center)
+        raw_shell = native._basis[native.atom_symbol(center)][local_shell]
+        offset = 2 if isinstance(raw_shell[1], (int, np.integer)) else 1
+        expected_coefficients.extend(
+            raw_shell[iprim + offset][1 + ictr]
+            for iprim in range(native.bas_nprim(ishell))
+        )
+    coefficients = _read_fchk_array(text, "Contraction coefficients")
+    np.testing.assert_allclose(coefficients, expected_coefficients, rtol=2e-8, atol=2e-9)
+
+    order = np.array(order_ao_index(native))
+    normalization = np.sqrt(np.diag(S)) if cart else np.ones(p.nbf)
+    expected_mo = (normalization[:, None] * C)[order, :]
+    mo = _read_fchk_array(text, "Alpha MO coefficients").reshape(
+        (p.nbf, p.nbf), order="F"
+    )
+    np.testing.assert_allclose(mo, expected_mo, rtol=2e-8, atol=2e-9)
+
+    transformed_S = S[np.ix_(order, order)]
+    transformed_S /= normalization[order, None]
+    transformed_S /= normalization[order][None, :]
+    np.testing.assert_allclose(mo.T @ transformed_S @ mo, np.eye(p.nbf), atol=2e-7)
+
+
+@pytest.mark.parametrize("cart", [False, True])
+@pytest.mark.parametrize("angular_momentum", [4, 5])
+def test_fchk_high_angular_momentum_uses_gaussian_order(workdir, cart, angular_momentum):
+    mol = make_h2()
+    native = pynof.as_pyscf_mol(mol)
+    native.cart = cart
+    native.build(dump_input=False, parse_arg=False)
+    basis = {"H": [[angular_momentum, [1.2, 0.7], [0.4, 0.3]]]}
+    p = pynof.param(mol, basis)
+    native = pynof.as_pyscf_mol(p.wfn)
+    S = native.intor_symmetric("int1e_ovlp")
+    C = pynof.orthonormalize(np.random.default_rng(5).normal(size=(p.nbf, p.nbf)), S)
+    n = np.zeros(p.nbf5)
+    n[: p.nbeta] = 1.0
+
+    filename = workdir / f"h2_l{angular_momentum}_cart_{cart}"
+    pynof.fchk(
+        str(filename), p.wfn, mol, "Energy", -1.0,
+        np.diag(np.linspace(-1.0, 1.0, p.nbf)), n, C, p,
+    )
+    text = filename.with_suffix(".fchk").read_text()
+
+    functions_per_atom = (
+        (angular_momentum + 1) * (angular_momentum + 2) // 2
+        if cart
+        else 2 * angular_momentum + 1
+    )
+    spherical_orders = {
+        4: [4, 5, 3, 6, 2, 7, 1, 8, 0],
+        5: [5, 6, 4, 7, 3, 8, 2, 9, 1, 10, 0],
+    }
+    if cart:
+        # Gaussian l >= 4 starts at z^l and increases lx, then ly (Psi4 PR 3686).
+        pyscf_order = [
+            (lx, ly, angular_momentum - lx - ly)
+            for lx in range(angular_momentum, -1, -1)
+            for ly in range(angular_momentum - lx, -1, -1)
+        ]
+        gaussian_order = [
+            (lx, ly, angular_momentum - lx - ly)
+            for lx in range(angular_momentum + 1)
+            for ly in range(angular_momentum + 1 - lx)
+        ]
+        shell_order = np.array([pyscf_order.index(c) for c in gaussian_order])
+    else:
+        shell_order = np.array(spherical_orders[angular_momentum])
+    order = np.concatenate((shell_order, shell_order + functions_per_atom))
+    normalization = np.sqrt(np.diag(S)) if cart else np.ones(p.nbf)
+    expected_mo = (normalization[:, None] * C)[order, :]
+    mo = _read_fchk_array(text, "Alpha MO coefficients").reshape(
+        (p.nbf, p.nbf), order="F"
+    )
+    np.testing.assert_allclose(mo, expected_mo, rtol=2e-8, atol=2e-9)
+
+    transformed_S = S[np.ix_(order, order)]
+    transformed_S /= normalization[order, None]
+    transformed_S /= normalization[order][None, :]
+    np.testing.assert_allclose(mo.T @ transformed_S @ mo, np.eye(p.nbf), atol=2e-7)
+
+
+def test_fchk_custom_basis_sorts_primitives_and_resolves_atom_labels(workdir):
+    mol = pynof.molecule("0 2\nH1 0 0 0\n")
+    basis = {"H": [[0, [0.1, 0.2], [2.0, 0.8], [1.0, 0.5]]]}
+    p = pynof.param(mol, basis)
+    filename = workdir / "custom_basis"
+    pynof.fchk(
+        str(filename), p.wfn, mol, "Energy", 0.0, np.zeros((1, 1)),
+        np.zeros(p.nbf5), np.eye(p.nbf), p,
+    )
+    text = filename.with_suffix(".fchk").read_text()
+
+    exponents = _read_fchk_array(text, "Primitive exponents")
+    coefficients = _read_fchk_array(text, "Contraction coefficients")
+    np.testing.assert_allclose(exponents, [2.0, 1.0, 0.1])
+    np.testing.assert_allclose(coefficients, [0.8, 0.5, 0.2])
 
 
 def test_h2_ccpvdz_ri_matches_full(workdir):
@@ -236,7 +409,8 @@ def test_ebi_rejects_pair_based_functionals_before_integrals(workdir, monkeypatc
         pynof.compute_energy(mol, p, printmode=False)
 
 
-def test_ebi_rejects_open_shell_before_integrals(workdir, monkeypatch):
+@pytest.mark.parametrize("occ_method", ["EBI", "Softmax", "Trigonometric"])
+def test_pnof4_rejects_open_shell_before_integrals(workdir, monkeypatch, occ_method):
     mol = pynof.molecule(
         """
 0 2
@@ -245,12 +419,27 @@ def test_ebi_rejects_open_shell_before_integrals(workdir, monkeypatch):
     )
     p = pynof.param(mol, "sto-3g")
     p.ipnof = 4
-    p.occ_method = "EBI"
+    p.occ_method = occ_method
     monkeypatch.setattr(
         pynof, "compute_integrals", lambda *args: pytest.fail("integrals should not be computed")
     )
 
     with pytest.raises(ValueError, match="closed-shell"):
+        pynof.compute_energy(mol, p, printmode=False)
+
+
+def test_ebi_rejects_noninteger_counts_before_integrals(workdir, monkeypatch):
+    mol = make_h2()
+    p = pynof.param(mol, "sto-3g")
+    p.ipnof = 4
+    p.occ_method = "EBI"
+    p.no1 = 0.5
+    p.ndoc = 0.5
+    monkeypatch.setattr(
+        pynof, "compute_integrals", lambda *args: pytest.fail("integrals should not be computed")
+    )
+
+    with pytest.raises(ValueError, match="non-negative integers"):
         pynof.compute_energy(mol, p, printmode=False)
 
 
@@ -318,7 +507,7 @@ def test_adam_uses_post_occupation_energy_and_fresh_gradient(workdir, monkeypatc
         "compute_integrals",
         lambda *args: (np.eye(2), None, None, np.zeros((2, 2)), None, None, None),
     )
-    monkeypatch.setattr(pynof, "check_ortho", lambda C, S, params: C)
+    monkeypatch.setattr(pynof, "check_ortho", lambda C, S, params, printmode=True: C)
     monkeypatch.setattr(pynof, "n_to_gammas_trigonometric", lambda *args: np.zeros(p.nv))
     monkeypatch.setattr(pynof, "computeJKH_MO", lambda *args: (None, None, None))
     monkeypatch.setattr(pynof, "calcoccg", lambda *args: np.zeros(p.nv))
@@ -342,20 +531,23 @@ def test_adam_uses_post_occupation_energy_and_fresh_gradient(workdir, monkeypatc
     monkeypatch.setattr(pynof, "orbopt_adam", fake_adam)
     monkeypatch.setattr(pynof, "ENERGY1r", fake_energy)
 
-    E, _, _, _ = pynof.compute_energy(mol, p, C=C, n=n, printmode=False, dipole=False)
+    E, _, _, _ = pynof.compute_energy(mol, p, C=C, n=n, printmode=True, dipole=False)
 
     assert len(orbital_calls) == 2
     assert E == pytest.approx(mol.nuclear_repulsion_energy() - 3.0)
     output = capsys.readouterr().out
     assert output.count("Solution does not improve anymore") == 1
-    rows = [line.split() for line in output.splitlines() if line.lstrip().startswith(("0 ", "1 "))]
+    rows = [
+        line.split()
+        for line in output.splitlines()
+        if len(line.split()) == 10 and line.lstrip().startswith(("0 ", "1 "))
+    ]
     assert len(rows) == 2
     assert [float(row[3]) for row in rows] == [-2.0, -3.0]
 
 
 def _mock_optgeo_environment(monkeypatch, optimization, mol, p, compute_energy):
-    monkeypatch.setattr(pynof, "molecule", lambda xyz: mol)
-    monkeypatch.setattr(optimization.psi4.core.Wavefunction, "build", lambda *args: p.wfn)
+    monkeypatch.setattr(pynof, "build_wavefunction", lambda mol, basis: p.wfn)
     monkeypatch.setattr(pynof, "read_all", lambda *args: pytest.fail("disk restart should not be read"))
     monkeypatch.setattr(p, "autozeros", lambda restart: None)
     monkeypatch.setattr(pynof, "compute_energy", compute_energy)
@@ -392,6 +584,46 @@ def test_energy_optgeo_uses_and_updates_supplied_state(workdir, monkeypatch):
     np.testing.assert_allclose(state["C"], C0 + 1.0)
     np.testing.assert_allclose(state["n"], n0 + 0.1)
     np.testing.assert_allclose(state["fmiug0"], f0 + 1.0)
+
+
+def test_energy_optgeo_preserves_native_molecule_metadata(workdir, monkeypatch):
+    import importlib
+    from pyscf import gto
+    from pyscf.data import elements
+
+    optimization = importlib.import_module("pynof.optimization")
+    native = gto.Mole()
+    native.atom = "H 0 0 0; H 0 0 0.74"
+    native.basis = "sto-3g"
+    native.cart = True
+    native.nucprop = {2: {"mass": 3.0}}
+    native.verbose = 0
+    native.build(dump_input=False, parse_arg=False)
+    mol = pynof.molecule(native)
+    p = pynof.param(mol, "sto-3g")
+    state = {
+        "C": np.eye(p.nbf),
+        "n": np.array([0.8, 0.2]),
+        "fmiug0": np.array([1.0, 2.0]),
+    }
+    captured = {}
+
+    def fake_compute(mol_arg, params, C, n, fmiug0, **kwargs):
+        captured["native"] = pynof.as_pyscf_mol(mol_arg)
+        captured["masses"] = mol_arg.to_arrays()[1]
+        return -1.0, C, n, fmiug0, np.zeros(3 * params.natoms)
+
+    monkeypatch.setattr(pynof, "compute_energy", fake_compute)
+    monkeypatch.setattr(p, "autozeros", lambda restart: None)
+    coords = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 2.0]])
+    optimization.energy_optgeo(coords, ["H", "H"], p, state=state)
+
+    assert captured["native"].cart is True
+    assert captured["native"].nucprop == native.nucprop
+    np.testing.assert_allclose(captured["native"].atom_coords(unit="Bohr"), coords)
+    np.testing.assert_allclose(
+        captured["masses"], [elements.COMMON_ISOTOPE_MASSES[1], 3.0]
+    )
 
 
 def test_optgeo_passes_latest_restart_and_printmode(workdir, monkeypatch):

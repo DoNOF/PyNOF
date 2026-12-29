@@ -341,7 +341,7 @@ def fmiug_diis(fk, fmiug, idiis, bdiis, cdiis, maxdiff, ndiis, perdiis):
     return fk, fmiug, idiis, bdiis
 
 
-def check_ortho(C, S, p):
+def check_ortho(C, S, p, printmode=True):
 
     # Revisa ortonormalidad
     orthonormality = True
@@ -350,15 +350,16 @@ def check_ortho(C, S, p):
     if np.any(ortho_deviation > 10**-6):
         orthonormality = False
     if not orthonormality:
-        print(
-            "Orthonormality violations {:d}, Maximum Violation {:f}".format(
-                (ortho_deviation > 10**-6).sum(), ortho_deviation.max()
+        if printmode:
+            print(
+                "Orthonormality violations {:d}, Maximum Violation {:f}".format(
+                    (ortho_deviation > 10**-6).sum(), ortho_deviation.max()
+                )
             )
-        )
-        print("Trying to orthonormalize")
+            print("Trying to orthonormalize")
         C = orthonormalize(C, S)
-        C = check_ortho(C, S, p)
-    else:
+        C = check_ortho(C, S, p, printmode)
+    elif printmode:
         print("No violations of the orthonormality")
     for j in range(p.nbf):
         # Obtiene el índice del coeficiente con mayor valor absoluto del MO

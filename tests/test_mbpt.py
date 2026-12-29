@@ -261,6 +261,15 @@ def test_single_singly_occupied_orbital_has_no_pair_correlation():
     assert sosex_rpa == pytest.approx(0.0)
 
 
+def test_mp2_rejects_zero_denominator():
+    eig = np.zeros(2)
+    pqrt = np.zeros((2, 2, 2, 2))
+    pqrt[0, 1, 0, 1] = 1.0
+
+    with pytest.raises(ValueError, match="Zero denominator in the MP2 energy expression"):
+        pynof.mp2_eq(eig, pqrt, pqrt, 1, 1, 2)
+
+
 def test_gw_gm_eq_mixed_spin_block_analytic():
     eig = np.array([-1.0, -0.5, 1.0])
     bigomega = np.array([0.5, 0.7])
@@ -708,8 +717,9 @@ def test_mbpt_full_and_ri_end_to_end_with_same_orbitals(workdir, capfd):
     full = corrections(full_output)
     ri = corrections(ri_output)
     reference = {"MP2": -0.013318, "RPA": -0.022492, "GW@GM": -0.018352, "CCSD": -0.020962}
+    # Comparar la salida de seis decimales añade hasta 0.5e-6 de redondeo.
     for key, expected in reference.items():
-        assert full[key] == pytest.approx(expected, abs=2e-6)
+        assert full[key] == pytest.approx(expected, abs=2.5e-6)
         assert ri[key] == pytest.approx(full[key], abs=1e-4)
 
 

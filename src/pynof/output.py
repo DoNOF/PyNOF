@@ -1,7 +1,55 @@
 import numpy as np
 
+from .pyscf_interface import _validate_calculation_mol, as_pyscf_mol
+
 
 _DEBYE_PER_AU = 2.54174
+
+
+def _fchk_shell_order(angular_momentum, cart):
+    """Return PySCF-to-Gaussian indices for one contracted shell."""
+    if cart:
+        if angular_momentum <= 1:
+            return np.arange((angular_momentum + 1) * (angular_momentum + 2) // 2)
+        if angular_momentum == 2:
+            return np.array([0, 3, 5, 1, 2, 4])
+        if angular_momentum == 3:
+            return np.array([0, 6, 9, 3, 1, 2, 5, 8, 7, 4])
+        # Gaussian orders l >= 4 by increasing lx and ly, the reverse of PySCF.
+        count = (angular_momentum + 1) * (angular_momentum + 2) // 2
+        return np.arange(count - 1, -1, -1)
+
+    count = 2 * angular_momentum + 1
+    if angular_momentum <= 1:
+        return np.arange(count)
+
+    # Gaussian spherical order is m = 0, +1, -1, +2, -2, ...;
+    # PySCF uses m = -l, ..., +l.
+    order = [angular_momentum]
+    for m in range(1, angular_momentum + 1):
+        order.extend((angular_momentum + m, angular_momentum - m))
+    return np.asarray(order)
+
+
+def _fchk_ao_order(mol):
+    """Return PySCF AO indices in the Gaussian FCHK order for every shell."""
+    order = []
+    offset = 0
+    for shell in range(mol.nbas):
+        shell_order = _fchk_shell_order(mol.bas_angular(shell), mol.cart)
+        for _ in range(mol.bas_nctr(shell)):
+            order.extend(offset + shell_order)
+            offset += len(shell_order)
+    return np.asarray(order, dtype=int)
+
+
+def _fchk_coefficients(C, wfn):
+    """Convert PySCF coefficients to Gaussian FCHK AO order and normalization."""
+    mol = as_pyscf_mol(wfn)
+    if mol.cart:
+        normalization = np.sqrt(np.diag(mol.intor_symmetric("int1e_ovlp")))
+        C = normalization[:, None] * C
+    return C[_fchk_ao_order(mol), :]
 
 
 def print_dipole(mu_total):
@@ -20,63 +68,8 @@ def print_dipole(mu_total):
 
 def fchk(filename, wfn, mol, jobtype, E_t, elag, n, C, p):
 
-    C_new = C.copy()
-
-    b = wfn.basisset()
-    if b.has_puream():
-        for ishell in range(b.nshell()):
-            shell = b.shell(ishell)
-            if shell.am == 1:
-                idx = b.shell_to_basis_function(ishell)
-                tmp_coeffs = C_new[idx : idx + 3, :].copy()
-                C_new[idx + 0, :] = tmp_coeffs[1, :]
-                C_new[idx + 1, :] = tmp_coeffs[2, :]
-                C_new[idx + 2, :] = tmp_coeffs[0, :]
-    elif not b.has_puream():
-        for ishell in range(b.nshell()):
-            shell = b.shell(ishell)
-            if shell.am == 2:
-                idx = b.shell_to_basis_function(ishell)
-                tmp_coeffs = C_new[idx : idx + 6, :].copy()
-                C_new[idx + 0, :] = tmp_coeffs[0, :]
-                C_new[idx + 1, :] = tmp_coeffs[3, :]
-                C_new[idx + 2, :] = tmp_coeffs[5, :]
-                C_new[idx + 3, :] = tmp_coeffs[1, :] / np.sqrt(3)
-                C_new[idx + 4, :] = tmp_coeffs[2, :] / np.sqrt(3)
-                C_new[idx + 5, :] = tmp_coeffs[4, :] / np.sqrt(3)
-            elif shell.am == 3:
-                idx = b.shell_to_basis_function(ishell)
-                tmp_coeffs = C_new[idx : idx + 10, :].copy()
-                C_new[idx + 0, :] = tmp_coeffs[0, :]
-                C_new[idx + 1, :] = tmp_coeffs[6, :]
-                C_new[idx + 2, :] = tmp_coeffs[9, :]
-                C_new[idx + 3, :] = tmp_coeffs[3, :] / np.sqrt(5)
-                C_new[idx + 4, :] = tmp_coeffs[1, :] / np.sqrt(5)
-                C_new[idx + 5, :] = tmp_coeffs[2, :] / np.sqrt(5)
-                C_new[idx + 6, :] = tmp_coeffs[5, :] / np.sqrt(5)
-                C_new[idx + 7, :] = tmp_coeffs[8, :] / np.sqrt(5)
-                C_new[idx + 8, :] = tmp_coeffs[7, :] / np.sqrt(5)
-                C_new[idx + 9, :] = tmp_coeffs[4, :] / np.sqrt(15)
-            elif shell.am == 4:
-                idx = b.shell_to_basis_function(ishell)
-                tmp_coeffs = C_new[idx : idx + 15, :].copy()
-                C_new[idx + 0, :] = tmp_coeffs[0, :]
-                C_new[idx + 1, :] = tmp_coeffs[10, :]
-                C_new[idx + 2, :] = tmp_coeffs[14, :]
-                C_new[idx + 3, :] = tmp_coeffs[1, :] / np.sqrt(7)
-                C_new[idx + 4, :] = tmp_coeffs[2, :] / np.sqrt(7)
-                C_new[idx + 5, :] = tmp_coeffs[6, :] / np.sqrt(7)
-                C_new[idx + 6, :] = tmp_coeffs[11, :] / np.sqrt(7)
-                C_new[idx + 7, :] = tmp_coeffs[9, :] / np.sqrt(7)
-                C_new[idx + 8, :] = tmp_coeffs[13, :] / np.sqrt(7)
-                C_new[idx + 9, :] = tmp_coeffs[3, :] * np.sqrt(3) / np.sqrt(35)
-                C_new[idx + 10, :] = tmp_coeffs[5, :] * np.sqrt(3) / np.sqrt(35)
-                C_new[idx + 11, :] = tmp_coeffs[12, :] * np.sqrt(3) / np.sqrt(35)
-                C_new[idx + 12, :] = tmp_coeffs[4, :] / np.sqrt(35)
-                C_new[idx + 13, :] = tmp_coeffs[7, :] / np.sqrt(35)
-                C_new[idx + 14, :] = tmp_coeffs[8, :] / np.sqrt(35)
-            elif shell.am >= 5:
-                print("Warning, angular momentum not supported in fchk")
+    _validate_calculation_mol(as_pyscf_mol(wfn))
+    C_new = _fchk_coefficients(C, wfn)
 
     f = open(filename + ".fchk", "w")
 

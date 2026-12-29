@@ -641,6 +641,8 @@ def _canonicalize_eri(eri, U_can):
 def mp2_eq(eig, pqrt, pqrt_at, nbeta, nalpha, nbf):
     """Energía MP2 atenuada con los pesos de espín restringido compartidos."""
     energy = 0.0
+    # A shared flag preserves parallelism; Numba privatizes scalar assignments in prange.
+    invalid_denominator = np.zeros(1, dtype=np.bool_)
     for a in prange(nalpha, nbf):
         for b in prange(nalpha, nbf):
             for i in prange(nalpha):
@@ -648,13 +650,18 @@ def mp2_eq(eig, pqrt, pqrt_at, nbeta, nalpha, nbf):
                     weight = _occupation_weight(i, j, nbeta)
                     if weight == 0.0:
                         continue
-                    denominator = eig[i] + eig[j] - eig[a] - eig[b] + 1e-10
+                    denominator = eig[i] + eig[j] - eig[a] - eig[b]
+                    if abs(denominator) < 1e-12:
+                        invalid_denominator[0] = True
+                        continue
                     energy += (
                         weight
                         * pqrt[i, a, j, b]
                         * (2 * pqrt_at[i, a, j, b] - pqrt_at[i, b, j, a])
                         / denominator
                     )
+    if invalid_denominator[0]:
+        raise ValueError("Zero denominator in the MP2 energy expression")
     return energy
 
 

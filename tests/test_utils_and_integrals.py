@@ -2,10 +2,10 @@
 
 import numpy as np
 import pytest
-import psi4
+from pyscf import gto, scf
 
 import pynof
-from conftest import finite_diff_gradient, make_h2o, make_lih
+from conftest import finite_diff_gradient, make_h2, make_h2o, make_lih
 
 
 # ---------------------------------------------------------------------------
@@ -133,6 +133,136 @@ def test_invalid_active_space_is_rejected(workdir):
         pynof.ocupacion_softmax(np.array([]), 0, 4, 4, 0, 4, 4, 0)
 
 
+def test_active_space_rejects_electron_count_mismatch():
+    p = pynof.param(make_lih(), "sto-3g")
+    p.ndoc = 1
+    p.ndns = 1
+
+    with pytest.raises(ValueError, match="Invalid active space") as error:
+        p.set_ncwo(1)
+    assert "no1 + ndoc == nbeta" in str(error.value)
+
+
+def test_active_space_rejects_negative_and_noninteger_counts():
+    p = pynof.param(make_h2(), "sto-3g")
+    p.no1 = 2
+    p.ndoc = -1
+    p.ndns = -1
+    p.ncwo = -1
+    p.nac = 0
+    p.nbf5 = 2
+    p.nv = 1
+    p.no0 = 0
+    with pytest.raises(ValueError, match="non-negative integers"):
+        p.validate_active_space()
+
+    p = pynof.param(make_h2(), "sto-3g")
+    p.ncwo = 1.5
+    with pytest.raises(ValueError, match="non-negative integers"):
+        p.validate_active_space()
+
+
+@pytest.mark.parametrize(
+    "attribute, value, relation",
+    [
+        ("nsoc", 1, "nbeta + nsoc == nalpha"),
+        ("ndns", 0, "ndns == ndoc + nsoc"),
+        ("nac", 1, "nac == ndoc * (1 + ncwo)"),
+        ("nbf5", 1, "nbf5 == no1 + nac + nsoc"),
+        ("nv", 0, "nv == ndoc * ncwo"),
+        ("no0", 1, "no0 == nbf - nbf5"),
+    ],
+)
+def test_active_space_rejects_inconsistent_derived_counts(attribute, value, relation):
+    p = pynof.param(make_h2(), "sto-3g")
+    setattr(p, attribute, value)
+
+    with pytest.raises(ValueError, match="Invalid active space") as error:
+        p.validate_active_space()
+    assert relation in str(error.value)
+
+
+def test_molecule_uses_pyscf_and_preserves_com_no_com_and_zmatrix():
+    mol = make_h2o()
+    assert isinstance(pynof.as_pyscf_mol(mol), gto.MoleBase)
+    coords, masses, _, _, _ = mol.to_arrays()
+    np.testing.assert_allclose(np.average(coords, axis=0, weights=masses), 0.0, atol=1e-12)
+
+    mol_no_com = pynof.molecule("0 1\nH 0 0 0\nH 0 0 0.74\nno_com\n")
+    coords_no_com = mol_no_com.to_arrays()[0]
+    assert coords_no_com[1, 2] == pytest.approx(0.74 / 0.529177210903)
+
+    zmatrix = pynof.molecule("0 1\nO\nH 1 0.96\nH 1 0.96 2 97\n")
+    assert zmatrix.natom() == 3
+    assert pynof.param(zmatrix, "sto-3g").nbf == 7
+
+
+def test_molecule_defers_basis_selection_for_heavy_elements(workdir):
+    from types import SimpleNamespace
+
+    mol = pynof.molecule("0 2\nAu 0 0 0\n")
+    native = pynof.as_pyscf_mol(mol)
+    with pytest.raises(ValueError, match="basis"):
+        pynof.run_hf(native)
+    with pytest.raises(ValueError, match="basis"):
+        pynof.compute_integrals(native, mol, SimpleNamespace(RI=False, gpu=False))
+    with pytest.raises(ValueError, match="basis"):
+        pynof.fchk(str(workdir / "unused"), native, None, None, None, None, None, None, None)
+
+    p = pynof.param(mol, "def2-svp")
+    native = pynof.as_pyscf_mol(p.wfn)
+    assert native.basis == "def2-svp"
+    assert p.nbf == native.nao_nr() > 1
+
+
+def test_pyscf_backend_rejects_unsupported_ecp_and_nuclear_models():
+    from types import SimpleNamespace
+
+    native = gto.M(
+        atom="Na 0 0 0", basis="lanl2dz", ecp="lanl2dz", spin=1, verbose=0
+    )
+    with pytest.raises(NotImplementedError, match="ECP/PP"):
+        pynof.param(pynof.molecule(native), "lanl2dz")
+    with pytest.raises(NotImplementedError, match="ECP/PP"):
+        pynof.run_hf(native)
+    with pytest.raises(NotImplementedError, match="ECP/PP"):
+        pynof.compute_integrals(native, None, SimpleNamespace(RI=False, gpu=False))
+    with pytest.raises(NotImplementedError, match="ECP/PP"):
+        pynof.compute_geom_gradients(native, None, None, None, None, None, None, None)
+
+    native = gto.Mole()
+    native.atom = "H 0 0 0; H 0 0 0.74"
+    native.basis = "sto-3g"
+    native.nucmod = {"H": 1}
+    native.verbose = 0
+    native.build(dump_input=False, parse_arg=False)
+    with pytest.raises(NotImplementedError, match="nuclear models"):
+        pynof.param(pynof.molecule(native), "sto-3g")
+
+
+def test_projection_cross_basis_overlap_uses_pyscf():
+    from pynof.projection import project_MO
+
+    with pytest.raises(ValueError, match="basis"):
+        project_MO(make_h2(), None, None)
+
+    old_mol = make_h2()
+    old_p = pynof.param(old_mol, "sto-3g")
+    new_mol = make_h2()
+    new_p = pynof.param(new_mol, "6-31G")
+    C = np.eye(old_p.nbf)
+
+    projected = project_MO(new_mol, C, old_p.wfn)
+
+    new_native = pynof.as_pyscf_mol(new_p.wfn)
+    old_native = pynof.as_pyscf_mol(old_p.wfn)
+    overlap = gto.intor_cross("int1e_ovlp", new_native, old_native)
+    S = new_native.intor_symmetric("int1e_ovlp")
+    eigval, eigvec = np.linalg.eigh(S)
+    Sinv = (eigvec * np.where(eigval > 1e-14, eigval**-1.0, 0.0)) @ eigvec.T
+    np.testing.assert_allclose(projected, Sinv @ overlap @ C, atol=1e-12)
+
+
 # ---------------------------------------------------------------------------
 # Integrales, JK, ortonormalizacion y rotaciones orbitales
 # ---------------------------------------------------------------------------
@@ -164,15 +294,29 @@ def _make_h2o_no_com(charge, mul, shift=(0.0, 0.0, 0.0)):
 
 @pytest.mark.parametrize("charge,mul", [(0, 1), (1, 2)])
 def test_compute_dipole_matches_scf_and_origin_translation(workdir, charge, mul):
+    def scf_state(mol, p):
+        native = pynof.as_pyscf_mol(p.wfn)
+        mf = scf.ROHF(native) if mul > 1 else scf.RHF(native)
+        mf.verbose = 0
+        mf.kernel()
+        assert mf.converged
+        order = np.argsort(-np.asarray(mf.mo_occ), kind="stable")
+        C = np.asarray(mf.mo_coeff)[:, order]
+
+        r_integrals = native.intor_symmetric("int1e_r", comp=3)
+        coords = native.atom_coords(unit="Bohr")
+        charges = native.atom_charges()
+        density = mf.make_rdm1()
+        if np.ndim(density) == 3:
+            density = np.sum(density, axis=0)
+        reference = -np.einsum("qmn,mn->q", r_integrals, density)
+        reference += np.einsum("A,Aq->q", charges, coords)
+        return C, -r_integrals, reference
+
     mol = _make_h2o_no_com(charge, mul)
     p = pynof.param(mol, "sto-3g")
     p.RI = False
-    psi4.set_options({"reference": "rohf" if mul > 1 else "rhf", "scf_type": "pk"})
-    _, wfn = psi4.energy("HF", molecule=mol, return_wfn=True)
-    reference = np.array([psi4.variable("SCF DIPOLE")[i] for i in range(3)])
-
-    Dipole = np.asarray(psi4.core.MintsHelper(p.wfn.basisset()).ao_dipole())
-    C = wfn.Ca().np
+    C, Dipole, reference = scf_state(mol, p)
     n = np.zeros(p.nbf5)
     n[: p.nbeta] = 1.0
     n[p.nbeta : p.nalpha] = 0.5
@@ -182,7 +326,7 @@ def test_compute_dipole_matches_scf_and_origin_translation(workdir, charge, mul)
     coords, masses, _, _, _ = mol.to_arrays()
     com = np.average(coords, axis=0, weights=masses)
 
-    # Psi4 uses the global origin with no_com; PyNOF defaults to DoNOF's COM origin.
+    # PySCF uses the global origin with no_com; PyNOF defaults to DoNOF's COM origin.
     np.testing.assert_allclose(mu_zero, reference, atol=1e-10)
     np.testing.assert_allclose(mu_com, mu_zero - charge * com, atol=1e-10)
     np.testing.assert_allclose(mu_elec + mu_nuc, mu_com, atol=1e-12)
@@ -192,7 +336,8 @@ def test_compute_dipole_matches_scf_and_origin_translation(workdir, charge, mul)
     mol_shift = _make_h2o_no_com(charge, mul, shift_ang)
     p_shift = pynof.param(mol_shift, "sto-3g")
     p_shift.RI = False
-    Dipole_shift = np.asarray(psi4.core.MintsHelper(p_shift.wfn.basisset()).ao_dipole())
+    native_shift = pynof.as_pyscf_mol(p_shift.wfn)
+    Dipole_shift = -native_shift.intor_symmetric("int1e_r", comp=3)
     _, _, mu_shift_zero = pynof.compute_dipole(
         mol_shift, n, C, Dipole_shift, p_shift, origin=np.zeros(3)
     )
