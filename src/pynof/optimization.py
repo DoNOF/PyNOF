@@ -35,16 +35,19 @@ def optgeo(mol, p, C=None, n=None, fmiug0=None, method="CG", **minimize_kwargs):
 
     wfn = p.wfn
     coords, mass, symbols, Z, key = wfn.molecule().to_arrays()
-    if C is None or n is None or fmiug0 is None:
-        E_t = pynof.compute_energy(mol, p, C, n, fmiug0, guess="HF", printmode=True)
+    if C is None or n is None:
+        _, C, n, fmiug0 = pynof.compute_energy(mol, p, C, n, fmiug0, guess="HF", printmode=True)
 
+    restart = {"C": C, "n": n, "fmiug0": fmiug0}
     _print_geometry(symbols, coords, "Initial Geometry (Bohrs)")
+
+    def evaluate(coords):
+        return energy_optgeo(coords, symbols, p, printmode=True, state=restart)
 
     coords = coords.flatten()
     res = minimize(
-        energy_optgeo,
+        evaluate,
         coords,
-        args=(symbols, p, True),
         jac=True,
         method=method,
         **minimize_kwargs,
@@ -64,7 +67,7 @@ def optgeo(mol, p, C=None, n=None, fmiug0=None, method="CG", **minimize_kwargs):
 
         print("\n\n================¡Not Converged! :( ================\n\n")
 
-    energy_optgeo(final_geometry.reshape(-1), symbols, p, printmode=True)
+    energy_optgeo(final_geometry.reshape(-1), symbols, p, printmode=True, state=restart)
 
     _print_geometry(symbols, final_geometry, "Final Geometry (Bohrs)")
     _print_geometry(symbols, final_geometry * 0.529177, "Final Geometry (Angstroms)")
@@ -72,10 +75,11 @@ def optgeo(mol, p, C=None, n=None, fmiug0=None, method="CG", **minimize_kwargs):
     return final_geometry
 
 
-def energy_optgeo(coords, symbols, p, C=None, n=None, printmode=False):
+def energy_optgeo(coords, symbols, p, C=None, n=None, printmode=False, fmiug0=None, state=None):
 
     coords = _reshape_coords(coords)
-    _print_geometry(symbols, coords, "Iter Geometry (Bohrs)")
+    if printmode:
+        _print_geometry(symbols, coords, "Iter Geometry (Bohrs)")
 
     xyz = coords_to_string(symbols, coords, charge=p.charge, mul=p.mul)
     mol = pynof.molecule(xyz)
@@ -83,12 +87,17 @@ def energy_optgeo(coords, symbols, p, C=None, n=None, printmode=False):
     # Parametros del sistema
     p.wfn = psi4.core.Wavefunction.build(mol, psi4.core.get_global_option("basis"))
 
-    try:
-        C, n, fmiug0 = pynof.read_all(p.title)
-    except:
-        C = pynof.read_C(p.title)
-        n = pynof.read_n(p.title)
-        fmiug0 = None
+    if state is not None:
+        C = state.get("C", C)
+        n = state.get("n", n)
+        fmiug0 = state.get("fmiug0", fmiug0)
+    if C is None or n is None:
+        try:
+            C, n, fmiug0 = pynof.read_all(p.title)
+        except FileNotFoundError:
+            C = pynof.read_C(p.title)
+            n = pynof.read_n(p.title)
+            fmiug0 = None
 
     p.autozeros(restart=True)
 
@@ -97,13 +106,16 @@ def energy_optgeo(coords, symbols, p, C=None, n=None, printmode=False):
         mol, p, C, n, fmiug0, gradients=True, printmode=printmode, dipole=printmode
     )
     t2 = time()
-    print("                       Total Energy:", E_t)
+    if state is not None:
+        state.update(C=C, n=n, fmiug0=fmiug0)
+    if printmode:
+        print("                       Total Energy:", E_t)
 
-    print("====Gradient====")
-    for i in range(p.natoms):
-        print("Atom {:2d} {:10.4f} {:10.4f} {:10.4f}".format(i, grad[i * 3 + 0], grad[i * 3 + 1], grad[i * 3 + 2]))
-    print("\n===Norm of the gradient===")
-    print(norm(grad))
+        print("====Gradient====")
+        for i in range(p.natoms):
+            print("Atom {:2d} {:10.4f} {:10.4f} {:10.4f}".format(i, grad[i * 3 + 0], grad[i * 3 + 1], grad[i * 3 + 2]))
+        print("\n===Norm of the gradient===")
+        print(norm(grad))
 
     return E_t, grad
 
@@ -138,12 +150,13 @@ except:
 def optgeo_dlfind(mol, p, C=None, n=None, fmiug0=None, dlf_get_params=None,ncons=0,nconn=0):
     wfn = p.wfn
     coords, mass, symbols, Z, key = wfn.molecule().to_arrays()
-    if C is None or n is None or fmiug0 is None:
-        E_t = pynof.compute_energy(mol, p, C, n, fmiug0, guess="HF", printmode=True)
+    if C is None or n is None:
+        _, C, n, fmiug0 = pynof.compute_energy(mol, p, C, n, fmiug0, guess="HF", printmode=True)
 
+    restart = {"C": C, "n": n, "fmiug0": fmiug0}
     _print_geometry(symbols, coords, "Initial Geometry (Bohrs)")
 
-    calculator = energy_optgeo
+    calculator = functools.partial(energy_optgeo, state=restart)
 
     # List for storing the results
     traj_energies = []

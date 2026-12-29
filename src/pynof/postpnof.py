@@ -691,6 +691,12 @@ def mbpt(n, C, H, I, b_mnl, Dipole, E_nuc, E_elec, p):
     Perturbation Theory by Using Nondynamically Correlated Canonical Orbitals,
     https://doi.org/10.1021/acs.jctc.1c00858.
     """
+    if p.nalpha != p.nbeta:
+        raise NotImplementedError(
+            "Open-shell NOF-MBPT is not implemented: "
+            "RPA/GW/SOSEX require spin-adapted transition blocks"
+        )
+
     I = _resolve_eri(I, b_mnl, p)
     if p.nalpha == 0 or p.nvir == 0:
         raise ValueError("MBPT requires at least one occupied and one virtual orbital")
@@ -910,7 +916,7 @@ def CalTijab(iajb, F_MO, eig, FI1, FI2, p):
     b_vector = build_B(iajb, FI1, FI2, p.ndoc, p.ndns, p.nvir, p.ncwo)
     print("....B vector Computed")
 
-    initial_guess = Tijab_guess(iajb, eig, p.ndoc, p.ndns, p.nvir)
+    initial_guess = Tijab_guess(iajb, eig, p.ndoc, p.ndns, p.nvir, strict=False)
     print("....Tijab Guess Computed")
 
     residual_args = (b_vector, F_MO, FI1, FI2, p.no1, p.ndoc, p.ndns, p.nvir, p.ncwo, p.nbf)
@@ -1021,7 +1027,7 @@ def build_B(iajb, FI1, FI2, ndoc, ndns, nvir, ncwo):
 
 
 @njit(cache=True)
-def Tijab_guess(iajb, eig, ndoc, ndns, nvir):
+def Tijab_guess(iajb, eig, ndoc, ndns, nvir, strict=True):
     """Aproximación diagonal de T; ndoc se conserva por compatibilidad de firma."""
     amplitudes = np.zeros(nvir**2 * ndns**2)
     for ia in range(nvir):
@@ -1031,30 +1037,62 @@ def Tijab_guess(iajb, eig, ndoc, ndns, nvir):
                     index = _tijab_index(i, j, ia, ib, ndns, nvir)
                     denominator = eig[ib + ndns] + eig[ia + ndns] - eig[j] - eig[i]
                     if abs(denominator) < 1e-12:
-                        raise ValueError("Zero denominator in the NOF-MP2 initial guess")
+                        if strict:
+                            raise ValueError("Zero denominator in the NOF-MP2 initial guess")
+                        continue
                     amplitudes[index] = -iajb[j, ia, i, ib] / denominator
     return amplitudes
 
 
-def ext_koopmans(p, elag, n):
-    elag_small = elag[: p.nbf5, : p.nbf5]
-    nu = -np.einsum("qp,q,p->qp", elag_small, 1 / np.sqrt(n), 1 / np.sqrt(n))
+def ext_koopmans(p, elag, n, C=None, S=None):
+    """Calcula IP por EKT y devuelve los modos y su selección.
+
+    Si se omiten C y S, se asume una base canónica ortonormal en la que los
+    orbitales activos son los primeros vectores de la base.
+    """
+    if (C is None) != (S is None):
+        raise ValueError("C and S must be provided together for EKT")
+
+    elag = np.asarray(elag)
+    n = np.asarray(n)
+    m = p.nbf5
+    if C is None:
+        C = np.eye(elag.shape[0])
+        S = np.eye(elag.shape[0])
+
+    beta = np.sqrt(np.maximum(n[:m], 0.0))
+    retained = beta > 1e-6
+    A = np.zeros((m, m))
+    for i in range(m):
+        for j in range(i + 1):
+            if retained[i] and retained[j]:
+                A[i, j] = elag[i, j] / (beta[i] * beta[j])
+                A[j, i] = A[i, j]
+
+    mu, W = np.linalg.eigh(-A)
+    dyson = C[:, :m] @ (beta[:, None] * W)
+    occd = np.einsum("ia,ij,ja->a", dyson, S, dyson, optimize=True)
+    valid = (mu > 0.0) & (occd > 0.45)
+    ip_min = float(np.min(mu[valid])) if np.any(valid) else None
 
     print("")
     print("---------------------------")
     print(" Extended Koopmans Theorem ")
     print("   Ionization Potentials   ")
     print("---------------------------")
-
-    eigval, eigvec = np.linalg.eigh(nu)
-    print(" OM        (eV)")
+    print(" IP        (eV)")
     print("---------------------------")
-    for i, val in enumerate(eigval[::-1]):
-        print("{: 3d}      {: 7.3f}".format(i, val * 27.2114))
+    for i in np.flatnonzero(valid):
+        print("{: 3d}      {: 7.3f}".format(i + 1, mu[i] * 27.2114))
 
     print("")
-    print("EKT IP: {: 7.3f} eV".format(eigval[0] * 27.2114))
+    if ip_min is None:
+        print("EKT IP: no valid ionization mode")
+    else:
+        print("EKT IP: {: 7.3f} eV".format(ip_min * 27.2114))
     print("")
+
+    return mu, W, occd, valid, ip_min
 
 
 def mulliken_pop(p, wfn, n, C, S):

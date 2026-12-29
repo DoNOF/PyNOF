@@ -93,6 +93,50 @@ def test_compute_2rdm_traces_and_antisymmetry(ipnof):
     assert np.einsum("pqpq->", Dab) == pytest.approx(N * N, abs=1e-10)
 
 
+def test_compute_2rdm_pnof7_static_uses_interpair_static_fi():
+    p = make_params(ipnof=7, ista=0, no1=0, ndoc=2, nsoc=0, ncwo=1)
+    n = np.array([0.9, 0.8, 0.2, 0.1])
+
+    Daa_dynamic, Dab_dynamic = pynof.compute_2RDM(p, n)
+    _, ck_dynamic = pynof.PNOFi_selector(n, p)
+    p.ista = 1
+    Daa_static, Dab_static = pynof.compute_2RDM(p, n)
+    _, ck_static = pynof.PNOFi_selector(n, p)
+
+    np.testing.assert_allclose(Daa_static, Daa_dynamic, atol=1e-14)
+    assert Dab_dynamic[0, 0, 1, 1] == pytest.approx(-0.12, abs=1e-14)
+    assert Dab_static[0, 0, 1, 1] == pytest.approx(-0.0576, abs=1e-14)
+    assert Dab_dynamic[0, 0, 3, 3] == pytest.approx(-0.3, abs=1e-14)
+    assert Dab_static[0, 0, 3, 3] == pytest.approx(-0.3, abs=1e-14)
+    assert np.max(np.abs(ck_static - ck_dynamic)) > 1e-3
+    assert np.max(np.abs(Dab_static - Dab_dynamic)) > 1e-3
+
+    J, K, _ = random_mo_integrals(4, seed=123)
+    np.fill_diagonal(J, 0.0)
+    np.fill_diagonal(K, 0.0)
+    for ista, Daa, Dab in ((0, Daa_dynamic, Dab_dynamic), (1, Daa_static, Dab_static)):
+        p.ista = ista
+        cj, ck = pynof.PNOFi_selector(n, p)
+        np.fill_diagonal(cj, 0.0)
+        np.fill_diagonal(ck, 0.0)
+        lhs = np.sum(cj * J.T) - np.sum(ck * K.T)
+        rhs = np.sum(J * (np.einsum("pqpq->pq", Daa) + np.einsum("pqpq->pq", Dab)))
+        rhs += np.sum(K * (np.einsum("pqqp->pq", Daa) + np.einsum("ppqq->pq", Dab)))
+        assert lhs == pytest.approx(rhs, abs=1e-12)
+        assert np.einsum("pqpq->", Daa) == pytest.approx(2.0, abs=1e-10)
+        assert np.einsum("pqpq->", Dab) == pytest.approx(4.0, abs=1e-10)
+
+
+def test_pnof7_rejects_invalid_ista():
+    p = make_params(ipnof=7, ista=2, no1=0, ndoc=2, nsoc=0, ncwo=1)
+    n = np.array([0.9, 0.8, 0.2, 0.1])
+
+    with pytest.raises(ValueError, match="ista must be 0 or 1"):
+        pynof.PNOFi_selector(n, p)
+    with pytest.raises(ValueError, match="ista must be 0 or 1"):
+        pynof.compute_2RDM(p, n)
+
+
 def test_calce_matches_explicit_formula():
     p = make_params(ipnof=8, no1=0, ndoc=2, nsoc=0, ncwo=2)
     n = np.array([0.92, 0.85, 0.08, 0.04, 0.07, 0.04])

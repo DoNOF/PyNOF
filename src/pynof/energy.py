@@ -145,8 +145,7 @@ def compute_energy(
     E, E_old, E_diff = 9999, 9999, 9999
     E_diff_id = None
     converged = False
-    if p.orb_method == "ID":
-        E_old = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12.copy(), ck12.copy(), p)[0]
+    E_old = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12.copy(), ck12.copy(), p)[0]
     Estored, Cstored, gammastored = 0, 0, 0
     last_iter = 0
 
@@ -186,7 +185,7 @@ def compute_energy(
                 fmiug0 = fmiug0[perm[: fmiug0.size]]
             cj12, ck12 = pynof.PNOFi_selector(n, p)
 
-        E = E_occ if p.orb_method == "ID" and p.ndoc > 0 and not p.freeze_occ else E_orb
+        E = E_occ if p.ndoc > 0 and not p.freeze_occ else E_orb
         E_diff = E - E_old
         E_old = E
         # Variacion externa medida; None solo antes de la primera iteracion.
@@ -226,7 +225,8 @@ def compute_energy(
                 )
                 converged_orb = maxdiff < p.threshl
         else:
-            converged_orb = success_orb or np.linalg.norm(grad_orb) < 1e-3
+            # success_orb corresponds to the occupations before occoptr.
+            converged_orb = np.linalg.norm(grad_orb) < 1e-3
         if converged_orb and (success_occ or np.linalg.norm(grad_occ) < 1e-3):
 
             if perturb and E - Estored < -1e-4:
@@ -319,7 +319,7 @@ def compute_energy(
         pynof.mbpt(n, C, H, I, b_mnl, Dipole, E_nuc, E, p)
 
     if ekt:
-        pynof.ext_koopmans(p, elag, n)
+        pynof.ext_koopmans(p, elag, n, C=C, S=S)
 
     if mulliken_pop:
         pynof.mulliken_pop(p, wfn, n, C, S)

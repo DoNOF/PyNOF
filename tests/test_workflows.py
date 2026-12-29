@@ -296,3 +296,141 @@ def test_ebi_rotations_use_full_space_gradient(workdir, monkeypatch):
         np.zeros(p.nvar), n, cj12, ck12, C, None, None, None, p
     )
     assert grad.shape == (p.nvar,)
+
+
+def test_adam_uses_post_occupation_energy_and_fresh_gradient(workdir, monkeypatch, capsys):
+    mol = make_h2()
+    p = pynof.param(mol, "sto-3g")
+    p.ipnof = 4
+    p.orb_method = "ADAM"
+    p.occ_method = "Trigonometric"
+    p.maxit = 2
+    p.title = "adam_post_occ"
+    C = np.eye(p.nbf)
+    n = np.array([0.8, 0.2])
+    occupation_energies = iter([-1.5, -2.0, -3.0])
+    energy_evaluations = iter([-1.5, -3.0])
+    gradients = iter([np.array([1.0]), np.array([0.0])])
+    orbital_calls = []
+
+    monkeypatch.setattr(
+        pynof,
+        "compute_integrals",
+        lambda *args: (np.eye(2), None, None, np.zeros((2, 2)), None, None, None),
+    )
+    monkeypatch.setattr(pynof, "check_ortho", lambda C, S, params: C)
+    monkeypatch.setattr(pynof, "n_to_gammas_trigonometric", lambda *args: np.zeros(p.nv))
+    monkeypatch.setattr(pynof, "computeJKH_MO", lambda *args: (None, None, None))
+    monkeypatch.setattr(pynof, "calcoccg", lambda *args: np.zeros(p.nv))
+    monkeypatch.setattr(pynof, "calcorbg", lambda *args: next(gradients))
+    monkeypatch.setattr(pynof, "fchk", lambda *args: None)
+    monkeypatch.setattr(pynof.np, "save", lambda *args: None)
+
+    def fake_occoptr(gamma, C, H, I, b_mnl, params):
+        energy = next(occupation_energies)
+        cj12, ck12 = pynof.PNOFi_selector(n, params)
+        return energy, 0, True, gamma, n, cj12, ck12
+
+    def fake_adam(gamma, C, H, I, b_mnl, params):
+        orbital_calls.append(True)
+        return -1.0, C, 1, True
+
+    def fake_energy(C, n, H, I, b_mnl, cj12, ck12, params):
+        return next(energy_evaluations), np.zeros((params.nbf, params.nbf)), 0.0, 0.0
+
+    monkeypatch.setattr(pynof, "occoptr", fake_occoptr)
+    monkeypatch.setattr(pynof, "orbopt_adam", fake_adam)
+    monkeypatch.setattr(pynof, "ENERGY1r", fake_energy)
+
+    E, _, _, _ = pynof.compute_energy(mol, p, C=C, n=n, printmode=False, dipole=False)
+
+    assert len(orbital_calls) == 2
+    assert E == pytest.approx(mol.nuclear_repulsion_energy() - 3.0)
+    output = capsys.readouterr().out
+    assert output.count("Solution does not improve anymore") == 1
+    rows = [line.split() for line in output.splitlines() if line.lstrip().startswith(("0 ", "1 "))]
+    assert len(rows) == 2
+    assert [float(row[3]) for row in rows] == [-2.0, -3.0]
+
+
+def _mock_optgeo_environment(monkeypatch, optimization, mol, p, compute_energy):
+    monkeypatch.setattr(pynof, "molecule", lambda xyz: mol)
+    monkeypatch.setattr(optimization.psi4.core.Wavefunction, "build", lambda *args: p.wfn)
+    monkeypatch.setattr(pynof, "read_all", lambda *args: pytest.fail("disk restart should not be read"))
+    monkeypatch.setattr(p, "autozeros", lambda restart: None)
+    monkeypatch.setattr(pynof, "compute_energy", compute_energy)
+
+
+def test_energy_optgeo_uses_and_updates_supplied_state(workdir, monkeypatch):
+    import importlib
+
+    optimization = importlib.import_module("pynof.optimization")
+    mol = make_h2()
+    p = pynof.param(mol, "sto-3g")
+    C0 = np.eye(p.nbf)
+    n0 = np.array([0.8, 0.2])
+    f0 = np.array([1.0, 2.0])
+    state = {"C": C0, "n": n0, "fmiug0": f0}
+    captured = {}
+
+    def fake_compute(mol_arg, params, C, n, fmiug0, **kwargs):
+        captured.update(C=C, n=n, fmiug0=fmiug0, kwargs=kwargs)
+        return -1.0, C + 1.0, n + 0.1, fmiug0 + 1.0, np.zeros(3 * p.natoms)
+
+    _mock_optgeo_environment(monkeypatch, optimization, mol, p, fake_compute)
+    E, grad = optimization.energy_optgeo(
+        np.zeros(3 * p.natoms), ["H", "H"], p, printmode=False, state=state
+    )
+
+    assert E == -1.0
+    assert grad.shape == (3 * p.natoms,)
+    np.testing.assert_allclose(captured["C"], C0)
+    np.testing.assert_allclose(captured["n"], n0)
+    np.testing.assert_allclose(captured["fmiug0"], f0)
+    assert captured["kwargs"]["printmode"] is False
+    assert captured["kwargs"]["dipole"] is False
+    np.testing.assert_allclose(state["C"], C0 + 1.0)
+    np.testing.assert_allclose(state["n"], n0 + 0.1)
+    np.testing.assert_allclose(state["fmiug0"], f0 + 1.0)
+
+
+def test_optgeo_passes_latest_restart_and_printmode(workdir, monkeypatch):
+    import importlib
+    from types import SimpleNamespace
+
+    optimization = importlib.import_module("pynof.optimization")
+    mol = make_h2()
+    p = pynof.param(mol, "sto-3g")
+    C0 = np.eye(p.nbf)
+    n0 = np.array([0.8, 0.2])
+    f0 = np.array([1.0, 2.0])
+    inputs = []
+    outputs = []
+    minimize_kwargs = {}
+
+    def fake_compute(mol_arg, params, C, n, fmiug0, **kwargs):
+        inputs.append((C.copy(), n.copy(), fmiug0.copy(), kwargs.copy()))
+        new_state = (C + 1.0, n + 0.1, fmiug0 + 1.0)
+        outputs.append(new_state)
+        return -1.0, *new_state, np.zeros(3 * p.natoms)
+
+    def fake_minimize(func, coords, **kwargs):
+        minimize_kwargs.update(kwargs)
+        func(coords)
+        func(coords)
+        return SimpleNamespace(
+            x=coords, success=True, message="", status=0,
+            jac=np.zeros_like(coords), nfev=2, njev=2, nit=2,
+        )
+
+    _mock_optgeo_environment(monkeypatch, optimization, mol, p, fake_compute)
+    monkeypatch.setattr(optimization, "minimize", fake_minimize)
+    optimization.optgeo(mol, p, C=C0, n=n0, fmiug0=f0)
+
+    assert minimize_kwargs["jac"] is True
+    assert "args" not in minimize_kwargs
+    assert len(inputs) == 3
+    assert all(call[3]["printmode"] is True for call in inputs)
+    for previous, current in ((outputs[0], inputs[1]), (outputs[1], inputs[2])):
+        for old_array, new_array in zip(previous, current[:3]):
+            np.testing.assert_allclose(new_array, old_array)

@@ -44,7 +44,7 @@ def _CJCKD4_sf_greater_than_one(n, no1, nbeta):
 # CJCKD4
 # @njit(parallel=True, cache=True)
 def CJCKD4(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
-    """PNOF4 coefficients C^J and C^K that multiply J and K integrals
+    r"""PNOF4 coefficients C^J and C^K that multiply J and K integrals
 
     E = 2\sum_p n_pH_p + \sum_{pq}' C^J_{pq}J_{qp} - \sum_{pq}' C^K_{pq}K_{qp}
 
@@ -610,7 +610,7 @@ def der_CJCKD6(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncw
 # CJCKD5
 @njit(parallel=True, cache=True)
 def CJCKD5(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
-    """PNOF5 coefficients C^J and C^K that multiply J and K integrals
+    r"""PNOF5 coefficients C^J and C^K that multiply J and K integrals
 
     E = 2\sum_p n_pH_p + \sum_{pq} C^J_{pq}J_{qp} - \sum_{pq} C^K_{pq}K_{qp}
 
@@ -705,6 +705,8 @@ def der_CJCKD5(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncw
 def CJCKD7(n, ista, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
     """PNOF7 coefficients C^J and C^K that multiply J and K integrals"""
 
+    if ista != 0 and ista != 1:
+        raise ValueError("ista must be 0 or 1 for PNOF7")
     if ista == 0:
         fi = n * (1 - n)
         fi[fi <= 0] = 0
@@ -984,6 +986,8 @@ def der_CJCKD8(n, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncwo, nso
 def compute_2RDM(pp, n):
     if pp.ipnof not in (5, 7, 8):
         raise ValueError("compute_2RDM is only implemented for PNOF5, PNOF7 and GNOF")
+    if pp.ipnof == 7 and pp.ista not in (0, 1):
+        raise ValueError("ista must be 0 or 1 for PNOF7")
 
     norb = len(n)
     # PNOF5
@@ -1023,11 +1027,14 @@ def compute_2RDM(pp, n):
         "pr,pq,rt->pqrt", intra, Id, Id, optimize=True
     )
 
-    # PNOF7
+    # PNOF7: keep Pi_s consistent with the FIs used by CJCKD7.
     if pp.ipnof == 7 or pp.ipnof == 8:
-        fi = n * (1 - n)
-        fi[fi <= 0] = 0
-        fi = np.sqrt(fi)
+        if pp.ipnof == 7 and pp.ista == 1:
+            fi = 2 * n * (1 - n)
+        else:
+            fi = n * (1 - n)
+            fi[fi <= 0] = 0
+            fi = np.sqrt(fi)
         Pi_s = np.outer(fi, fi)
         # Intrapair Electron Correlation
         for l in prange(pp.ndoc):

@@ -505,6 +505,42 @@ def test_caltijab_converges_to_diagonal_solution(capsys):
     capsys.readouterr()
 
 
+def test_caltijab_zero_diagonal_solves_full_nonsingular_system(capsys):
+    p = make_params(no1=0, ndoc=2, nsoc=0, ncwo=1)
+    p.nvir = 2
+    p.nbf = 4
+    F_MO = np.array(
+        [
+            [-1.0, 0.2, 0.0, 0.0],
+            [0.2, -0.5, 0.0, 0.0],
+            [0.0, 0.0, -1.0, 0.1],
+            [0.0, 0.0, 0.1, 1.0],
+        ]
+    )
+    eig = np.diag(F_MO).copy()
+    iajb = np.random.default_rng(74).normal(scale=0.1, size=(2, 2, 2, 2))
+    factors = np.ones(4)
+
+    amplitudes = pynof.CalTijab(iajb, F_MO, eig, factors, factors, p)
+
+    B = pynof.build_B(iajb, factors, factors, p.ndoc, p.ndns, p.nvir, p.ncwo)
+    A = np.zeros((B.size, B.size))
+    for column in range(B.size):
+        T = np.zeros_like(B)
+        T[column] = 1.0
+        A[:, column] = -pynof.build_R(
+            T, np.zeros_like(B), F_MO, factors, factors,
+            p.no1, p.ndoc, p.ndns, p.nvir, p.ncwo, p.nbf,
+        )
+    expected = np.linalg.solve(A, B)
+    residual_args = (B, F_MO, factors, factors, p.no1, p.ndoc, p.ndns, p.nvir, p.ncwo, p.nbf)
+
+    assert abs(np.linalg.det(A)) > 1e-6
+    np.testing.assert_allclose(amplitudes, expected, atol=1e-8)
+    assert np.linalg.norm(pynof.build_R(amplitudes, *residual_args)) < 1e-8
+    capsys.readouterr()
+
+
 def test_occupation_weight_defines_all_restricted_spin_blocks():
     from pynof.postpnof import _occupation_weight
 
@@ -575,6 +611,31 @@ def test_nofmp2_dynamic_energy_matches_spin_block_reference():
                             amplitudes[index(i, j, a, b)] - 0.5 * amplitudes[index(i, j, b, a)]
                         ) / 2
     assert energy == pytest.approx(expected, abs=1e-14)
+
+
+def test_mbpt_rejects_open_shell_rpa_family_before_resolving_eris(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    p = SimpleNamespace(nalpha=1, nbeta=0)
+
+    def fail_if_called(*args):
+        pytest.fail("Open-shell MBPT must be rejected before resolving ERIs")
+
+    monkeypatch.setattr("pynof.postpnof._resolve_eri", fail_if_called)
+    with pytest.raises(NotImplementedError, match="Open-shell NOF-MBPT"):
+        pynof.mbpt(
+            np.array([0.5]),
+            np.eye(1),
+            None,
+            None,
+            None,
+            None,
+            0.0,
+            0.0,
+            p,
+        )
+
+    assert capsys.readouterr().out == ""
 
 
 def test_mbpt_reconstructs_four_index_eri_from_ri(monkeypatch, capsys):
@@ -650,3 +711,82 @@ def test_mbpt_full_and_ri_end_to_end_with_same_orbitals(workdir, capfd):
     for key, expected in reference.items():
         assert full[key] == pytest.approx(expected, abs=2e-6)
         assert ri[key] == pytest.approx(full[key], abs=1e-4)
+
+
+def test_ext_koopmans_selects_positive_modes_with_dyson_occupation():
+    from types import SimpleNamespace
+
+    p = SimpleNamespace(nbf5=5)
+    n = np.array([0.4, 0.8, 0.9, 0.5, 0.0])
+    elag = np.diag([-0.28, -0.16, -0.54, 0.20, -9.0])
+
+    mu, _, occd, valid, ip_min = pynof.ext_koopmans(
+        p, elag, n, C=np.eye(5), S=np.eye(5)
+    )
+
+    np.testing.assert_allclose(mu, [-0.4, 0.0, 0.2, 0.6, 0.7], atol=1e-14)
+    np.testing.assert_allclose(occd, [0.5, 0.0, 0.8, 0.9, 0.4], atol=1e-14)
+    np.testing.assert_array_equal(valid, [False, False, True, True, False])
+    assert ip_min == pytest.approx(0.2)
+
+
+def test_ext_koopmans_uses_overlap_in_dyson_occupation():
+    from types import SimpleNamespace
+
+    p = SimpleNamespace(nbf5=2)
+    S = np.array([[1.0, 0.5], [0.5, 1.0]])
+    C = np.array(
+        [
+            [1.0 / np.sqrt(3.0), 1.0],
+            [1.0 / np.sqrt(3.0), -1.0],
+        ]
+    )
+    n = np.array([0.64, 0.36])
+    elag = np.diag([-0.32, 0.09])
+
+    mu, _, occd, valid, ip_min = pynof.ext_koopmans(p, elag, n, C=C, S=S)
+
+    np.testing.assert_allclose(mu, [-0.25, 0.5], atol=1e-14)
+    np.testing.assert_allclose(occd, [0.36, 0.64], atol=1e-14)
+    np.testing.assert_array_equal(valid, [False, True])
+    assert ip_min == pytest.approx(0.5)
+
+
+def test_ext_koopmans_handles_occupation_cutoff_without_division_by_zero():
+    from types import SimpleNamespace
+
+    p = SimpleNamespace(nbf5=1)
+    elag = np.array([[-1e-12]])
+    n = np.array([1e-12])
+
+    mu, _, occd, valid, ip_min = pynof.ext_koopmans(
+        p, elag, n, C=np.eye(1), S=np.eye(1)
+    )
+    assert mu[0] == pytest.approx(0.0)
+    assert occd[0] == pytest.approx(1e-12)
+    assert not valid[0]
+    assert ip_min is None
+
+    retained_n = np.nextafter(1e-12, 1.0)
+    mu, _, _, _, _ = pynof.ext_koopmans(
+        p, elag, np.array([retained_n]), C=np.eye(1), S=np.eye(1)
+    )
+    assert mu[0] == pytest.approx(1.0)
+
+    with pytest.raises(ValueError, match="provided together"):
+        pynof.ext_koopmans(p, elag, n, C=np.eye(1))
+
+
+def test_ext_koopmans_mirrors_lower_triangle_and_supports_identity_fallback():
+    from types import SimpleNamespace
+
+    p = SimpleNamespace(nbf5=2)
+    elag = np.array([[-0.32, 99.0], [-0.64, -0.32]])
+    n = np.array([0.64, 0.64])
+
+    mu, _, occd, valid, ip_min = pynof.ext_koopmans(p, elag, n)
+
+    np.testing.assert_allclose(mu, [-0.5, 1.5], atol=1e-14)
+    np.testing.assert_allclose(occd, [0.64, 0.64], atol=1e-14)
+    np.testing.assert_array_equal(valid, [False, True])
+    assert ip_min == pytest.approx(1.5)
