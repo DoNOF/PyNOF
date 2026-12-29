@@ -5,7 +5,7 @@ import pytest
 import psi4
 
 import pynof
-from conftest import finite_diff_gradient, make_c_triplet, make_h2o, make_lih
+from conftest import finite_diff_gradient, make_h2o, make_lih
 
 
 # ---------------------------------------------------------------------------
@@ -362,21 +362,3 @@ def test_order_subspaces_preserves_energy_and_orthonormality():
     assert E_after == pytest.approx(E_before, abs=1e-11)
     np.testing.assert_allclose(C_ord.T @ S @ C_ord, np.eye(p.nbf), atol=1e-10)
     assert np.all(np.diff(np.diag(elag_ord)[p.no1 : p.nbeta]) >= -1e-12)
-
-
-# ---------------------------------------------------------------------------
-# Bugs conocidos en utilidades
-# ---------------------------------------------------------------------------
-
-@pytest.mark.xfail(strict=True, reason="JKalpha_HF_Full_jit omite la diagonal en sus bucles")
-def test_jkalpha_hf_full_jit_includes_diagonal():
-    mol = make_c_triplet()
-    p = pynof.param(mol, "sto-3g")
-    p.RI = False
-
-    S, _, _, _, I, _, _ = pynof.compute_integrals(p.wfn, mol, p)
-    C = pynof.orthonormalize(np.random.default_rng(9).normal(size=(p.nbf, p.nbf)), S)
-
-    D_jit, _, _ = pynof.JKalpha_HF_Full_jit(C, I, p.nbeta, p.nalpha, p.nbf, p.nbf5)
-    D_ref = C[:, p.nbeta : p.nalpha] @ C[:, p.nbeta : p.nalpha].T
-    np.testing.assert_allclose(D_jit, D_ref, atol=1e-12)

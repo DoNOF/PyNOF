@@ -1,13 +1,10 @@
 import numpy as np
 import scipy as sp
 from scipy.optimize import minimize
-from scipy.sparse import csr_matrix
 from scipy.optimize import root
 from time import time
 import pynof
 from numba import prange, njit, jit
-from scipy.sparse.linalg import spsolve
-from scipy.sparse.linalg import cg, minres
 from scipy.linalg import fractional_matrix_power
 from scipy.linalg import eigh
 from scipy.linalg import eig
@@ -687,22 +684,6 @@ def ECorrNonDyn(n, C, H, I, b_mnl, p):
     return ECndHF, ECndl
 
 
-def compare(original, new, byelement=False):
-
-    if byelement:
-        original_lin = original.flatten()
-        new_lin = new.flatten()
-
-        for ol, nl in zip(original_lin, new_lin):
-            if np.abs(ol - nl) > 1e-5:
-                print(ol, nl, ol - nl)
-
-    print("Original pqrt", np.sum(original))
-    print("New pqrt", np.sum(new))
-    print("Diff pqrt", np.sum(new - original))
-    print("Abs Diff pqrt", np.sum(np.abs(new - original)))
-
-
 def mbpt(n, C, H, I, b_mnl, Dipole, E_nuc, E_elec, p):
     """Aplica NOF-MBPT e imprime las correcciones sobre la energía NOF.
 
@@ -957,88 +938,6 @@ def CalTijab(iajb, F_MO, eig, FI1, FI2, p):
     return result.x
 
 
-@njit(cache=True)
-def build_A(F_MO, FI1, FI2, no1, ndoc, ndns, nvir, ncwo, nbf):
-    """Construye la matriz A en formato COO; no la utiliza CalTijab."""
-    npair = _pair_labels(ndoc, nvir, ncwo)
-
-    A = np.empty((2 * ndns**2 * nvir**2 * (nbf - no1)))
-    rows = np.empty((2 * ndns**2 * nvir**2 * (nbf - no1)), dtype=np.int32)
-    cols = np.empty((2 * ndns**2 * nvir**2 * (nbf - no1)), dtype=np.int32)
-
-    nnz = -1
-    for ib in range(nvir):
-        for ia in range(nvir):
-            for j in range(ndns):
-                for i in range(ndns):
-                    row = _tijab_index(i, j, ia, ib, ndns, nvir)
-
-                    nnz = nnz + 1
-                    A[nnz] = F_MO[ia + ndns, ia + ndns] + F_MO[ib + ndns, ib + ndns] - F_MO[i, i] - F_MO[j, j]
-                    rows[nnz] = row
-                    cols[nnz] = row
-
-                    for k in range(i):
-                        if abs(F_MO[i, k]) > 1e-10:
-                            Cki = FI2[k] * FI2[i]
-                            nnz += 1
-                            A[nnz] = -Cki * F_MO[i, k]
-                            rows[nnz] = row
-                            cols[nnz] = _tijab_index(k, j, ia, ib, ndns, nvir)
-                            nnz += 1
-                            A[nnz] = -Cki * F_MO[i, k]
-                            cols[nnz] = row
-                            rows[nnz] = _tijab_index(k, j, ia, ib, ndns, nvir)
-
-                    for k in range(j):
-                        if abs(F_MO[j, k]) > 1e-10:
-                            Ckj = FI2[k] * FI2[j]
-                            nnz += 1
-                            A[nnz] = -Ckj * F_MO[j, k]
-                            rows[nnz] = row
-                            cols[nnz] = _tijab_index(i, k, ia, ib, ndns, nvir)
-                            nnz += 1
-                            A[nnz] = -Ckj * F_MO[j, k]
-                            cols[nnz] = row
-                            rows[nnz] = _tijab_index(i, k, ia, ib, ndns, nvir)
-
-                    for k in range(ia):
-                        if abs(F_MO[ia + ndns, k + ndns]) > 1e-10:
-                            if npair[k] >= 0 and npair[k] == npair[ia]:
-                                Ckia = FI1[k + ndns] * FI1[ia + ndns]
-                            else:
-                                Ckia = FI2[k + ndns] * FI2[ia + ndns]
-                            nnz += 1
-                            A[nnz] = Ckia * F_MO[ia + ndns, k + ndns]
-                            rows[nnz] = row
-                            cols[nnz] = _tijab_index(i, j, k, ib, ndns, nvir)
-                            nnz += 1
-                            A[nnz] = Ckia * F_MO[ia + ndns, k + ndns]
-                            cols[nnz] = row
-                            rows[nnz] = _tijab_index(i, j, k, ib, ndns, nvir)
-
-                    for k in range(ib):
-                        if abs(F_MO[ib + ndns, k + ndns]) > 1e-10:
-                            if npair[k] >= 0 and npair[k] == npair[ib]:
-                                Ckib = FI1[k + ndns] * FI1[ib + ndns]
-                            else:
-                                Ckib = FI2[k + ndns] * FI2[ib + ndns]
-                            nnz += 1
-                            A[nnz] = Ckib * F_MO[ib + ndns, k + ndns]
-                            rows[nnz] = row
-                            cols[nnz] = _tijab_index(i, j, ia, k, ndns, nvir)
-                            nnz += 1
-                            A[nnz] = Ckib * F_MO[ib + ndns, k + ndns]
-                            cols[nnz] = row
-                            rows[nnz] = _tijab_index(i, j, ia, k, ndns, nvir)
-
-    A = A[: nnz + 1]
-    rows = rows[: nnz + 1]
-    cols = cols[: nnz + 1]
-
-    return A, (rows, cols)
-
-
 @njit(parallel=True, cache=True)
 def build_R(T, B, F_MO, FI1, FI2, no1, ndoc, ndns, nvir, ncwo, nbf):
     """Evalúa R = B - A*T; no1 y nbf se conservan por compatibilidad de firma."""
@@ -1135,12 +1034,6 @@ def Tijab_guess(iajb, eig, ndoc, ndns, nvir):
                         raise ValueError("Zero denominator in the NOF-MP2 initial guess")
                     amplitudes[index] = -iajb[j, ia, i, ib] / denominator
     return amplitudes
-
-
-def solve_Tijab(A_CSR, B, Tijab, p):
-    """Alternativa CG no utilizada por CalTijab; conservada por compatibilidad de API."""
-    Tijab, info = cg(A_CSR, B, x0=Tijab)
-    return Tijab
 
 
 def ext_koopmans(p, elag, n):
@@ -1240,17 +1133,6 @@ def M_diagnostic(p, n):
     print("   M Diagnostic: {:4.2f} ".format(m_diagnostic))
     print("---------------------------------")
     print("")
-
-
-def matrix_product(x, M, V):
-
-    w = x[0]
-    y = x[1:]
-
-    MM = M - w * V
-    vec = np.matmul(MM, y)
-
-    return np.linalg.norm(vec)
 
 
 def ERPA(wfn, mol, n, C, H, I, b_mnl, cj12, ck12, elag, pp):

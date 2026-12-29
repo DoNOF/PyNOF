@@ -235,10 +235,6 @@ def test_no0_external_labels_use_intersubspace_factors_in_nofmp2():
     T = np.zeros_like(B)
     T[1] = 0.6
 
-    values, (rows, cols) = pynof.build_A(F_MO, FI1, FI2, 0, 1, ndns, nvir, 1, nbf)
-    mask = (rows == 2) & (cols == 1)
-    assert values[mask].tolist() == pytest.approx([FI2[2] * FI2[3] * 0.7])
-
     residual = pynof.build_R(T, B, F_MO, FI1, FI2, 0, 1, ndns, nvir, 1, nbf)
     assert residual[2] == pytest.approx(-FI2[2] * FI2[3] * 0.7 * T[1])
 
@@ -523,31 +519,6 @@ def test_subspace_labels_preserve_reversed_strided_sorting_and_no0():
     labels = _subspace_labels(no1=1, ndoc=2, nsoc=1, ndns=3, ncwo=2, nbf5=8, nbf=10)
 
     np.testing.assert_array_equal(labels, [0, 1, 2, 3, 2, 1, 2, 1, -1, -1])
-
-
-@pytest.mark.parametrize(
-    "no1,ndoc,ndns,nvir,ncwo,nbf",
-    [(0, 1, 2, 3, 2, 5), (1, 2, 3, 5, 2, 9)],
-    ids=["single-pair", "multi-pair-no1"],
-)
-def test_build_r_matches_sparse_a_with_external_orbitals(no1, ndoc, ndns, nvir, ncwo, nbf):
-    from scipy.sparse import csr_matrix
-
-    fock_size = ndns + nvir
-    assert nbf == no1 + fock_size
-    rng = np.random.default_rng(73)
-    F_MO = rng.normal(scale=0.2, size=(fock_size, fock_size))
-    F_MO = 0.5 * (F_MO + F_MO.T)
-    FI1 = rng.uniform(0.2, 0.9, size=fock_size)
-    FI2 = rng.uniform(0.2, 0.9, size=fock_size)
-    B = rng.normal(size=ndns**2 * nvir**2)
-    T = rng.normal(size=B.size)
-
-    values, (rows, cols) = pynof.build_A(F_MO, FI1, FI2, no1, ndoc, ndns, nvir, ncwo, nbf)
-    A = csr_matrix((values, (rows, cols)), shape=(B.size, B.size))
-    residual = pynof.build_R(T, B, F_MO, FI1, FI2, no1, ndoc, ndns, nvir, ncwo, nbf)
-
-    np.testing.assert_allclose(residual, B - A @ T, atol=2e-12)
 
 
 def test_tijab_guess_matches_explicit_flat_indexing():

@@ -101,15 +101,6 @@ def make_lih():
     )
 
 
-def make_c_triplet():
-    return pynof.molecule(
-        """
-0 3
-  C  0.0  0.0  0.0
-"""
-    )
-
-
 @pytest.fixture
 def workdir(tmp_path, monkeypatch):
     """Ejecuta la prueba en un directorio temporal para no dejar archivos (.npy, .fchk, timer.dat)."""

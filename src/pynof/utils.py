@@ -364,18 +364,6 @@ def orthonormalize(C, S):
     return C
 
 
-def orthonormalize2(M):
-
-    for i in range(M.shape[1]):
-        norm = np.einsum("k,k->", M[:, i], M[:, i], optimize=True)
-        M[:, i] = M[:, i] / np.sqrt(norm)
-        for j in range(i + 1, M.shape[1]):
-            val = -np.einsum("k,k->", M[:, i], M[:, j], optimize=True)
-            M[:, j] = M[:, j] + val * M[:, i]
-
-    return M
-
-
 def rotate_orbital(y, C, p):
 
     ynew = np.zeros((p.nbf, p.nbf))
@@ -392,24 +380,6 @@ def rotate_orbital(y, C, p):
     Cnew = np.einsum("mr,rp->mp", C, U, optimize=True)
 
     return Cnew
-
-
-@njit(cache=True)
-def extract_tiu_tensor(t, k):
-    dim = len(t)
-    var = int(dim * (dim - 1) / 2)
-    t_extracted = np.zeros((var, var))
-    i = 0
-    for p in range(dim):
-        for q in range(p + k, dim):
-            j = 0
-            for r in range(dim):
-                for s in range(r + k, dim):
-                    t_extracted[i, j] = t[p, q, r, s]
-                    j += 1
-            i += 1
-
-    return t_extracted
 
 
 def perturb_solution(C, gamma, grad_orb, grad_occ, p):
