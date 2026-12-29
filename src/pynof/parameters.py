@@ -73,8 +73,8 @@ class param:
         self.maxloop = 30  # Iteraciones internas en optimización orbital
         self.ipnof = 8  # PNOFi a calcular
         self.ista = 0  # PNOFi a calcular
-        self.threshl = 10**-3  # Convergencia de los multiplicadores de Lagrange
-        self.threshe = 10**-4  # Convergencia de la energía
+        self.threshl = 10**-4  # Convergencia de los multiplicadores de Lagrange
+        self.threshe = 10**-8  # Convergencia de la energía
         self.threshec = 10**-8  # Convergencia  de la energía en optimización orbital
         self.threshen = 10**-10  # Convergencia  de la energía en optimización de ocupaciones
         self.scaling = True  # Scaling for f

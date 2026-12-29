@@ -80,6 +80,55 @@ def test_h2_ccpvdz_ri_matches_full(workdir):
     assert E_ri == pytest.approx(E_full, abs=5e-4)
 
 
+@pytest.mark.parametrize(
+    "name, ipnof, reference",
+    [
+        ("PNOF5", 5, -7.8817144521),
+        ("PNOF7", 7, -7.8818466392),
+        ("GNOF", 8, -7.8851147750),
+    ],
+)
+def test_lih_sto3g_nof_matches_donof_reference(workdir, name, ipnof, reference):
+    # Energias totales de DoNOFsw serial/Full a 1.595 A, con NO1=0, NDOC=2 y NCWO=2.
+    mol = make_lih()
+    p = pynof.param(mol, "sto-3g")
+    p.ipnof = ipnof
+    p.occ_method = "Trigonometric"
+    p.orb_method = "ID"
+    p.title = f"lih_{name.lower()}_donof"
+
+    assert (p.no1, p.ndoc, p.ncwo, p.nbf5) == (0, 2, 2, 6)
+    E, _, n, _ = pynof.compute_energy(mol, p, printmode=False)
+
+    assert E == pytest.approx(reference, abs=1e-5)
+    assert n.sum() == pytest.approx(p.ne / 2.0, abs=1e-10)
+
+
+@pytest.mark.parametrize(
+    "name, ipnof, reference",
+    [
+        ("PNOF5", 5, -7.9977676949),
+        ("PNOF7", 7, -7.9978676276),
+        ("GNOF", 8, -8.0002505107),
+    ],
+)
+def test_lih_631g_nof_matches_reference(workdir, name, ipnof, reference):
+    # Referencias precalculadas con DoNOFsw serial/Full; DoNOF no es necesario para ejecutar el test.
+    mol = make_lih()
+    p = pynof.param(mol, "6-31G")
+    p.ipnof = ipnof
+    p.occ_method = "Trigonometric"
+    # ADAM evita el estancamiento de ID observado en este espacio activo.
+    p.orb_method = "ADAM"
+    p.title = f"lih_631g_{name.lower()}"
+
+    assert (p.no1, p.ndoc, p.ncwo, p.nbf5, p.nbf) == (0, 2, 4, 10, 11)
+    E, _, n, _ = pynof.compute_energy(mol, p, printmode=False)
+
+    assert E == pytest.approx(reference, abs=1e-4)
+    assert n.sum() == pytest.approx(p.ne / 2.0, abs=1e-10)
+
+
 @pytest.mark.parametrize("ipnof", [4, 5, 7, 8])
 @pytest.mark.parametrize("occ_method", ["Trigonometric", "Softmax"])
 def test_lih_frozen_core(workdir, ipnof, occ_method):
