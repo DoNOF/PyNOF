@@ -88,7 +88,9 @@ def test_h2_ccpvdz_ri_matches_full(workdir):
         ("GNOF", 8, -7.8851147750),
     ],
 )
-def test_lih_sto3g_nof_matches_donof_reference(workdir, name, ipnof, reference):
+def test_lih_sto3g_nof_matches_donof_reference(
+    workdir, name, ipnof, reference, capsys
+):
     # Energias totales de DoNOFsw serial/Full a 1.595 A, con NO1=0, NDOC=2 y NCWO=2.
     mol = make_lih()
     p = pynof.param(mol, "sto-3g")
@@ -98,10 +100,34 @@ def test_lih_sto3g_nof_matches_donof_reference(workdir, name, ipnof, reference):
     p.title = f"lih_{name.lower()}_donof"
 
     assert (p.no1, p.ndoc, p.ncwo, p.nbf5) == (0, 2, 2, 6)
-    E, _, n, _ = pynof.compute_energy(mol, p, printmode=False)
+    E, C, n, _ = pynof.compute_energy(mol, p, printmode=True)
 
     assert E == pytest.approx(reference, abs=1e-5)
     assert n.sum() == pytest.approx(p.ne / 2.0, abs=1e-10)
+    output = capsys.readouterr().out
+    assert "Dipole Moment" in output
+    assert "Debye" in output
+
+    # Comprueba la contraccion AO con una contraccion diagonal independiente en base NO.
+    Dipole = pynof.compute_integrals(p.wfn, mol, p)[-1]
+    mu_elec, mu_nuc, mu_total = pynof.compute_dipole(mol, n, C, Dipole, p)
+    coords, masses, _, charges, _ = mol.to_arrays()
+    origin = np.average(coords, axis=0, weights=masses)
+    C_active = C[:, : p.nbf5]
+    dipole_no = np.einsum(
+        "mp,qmn,np->qp", C_active, Dipole, C_active, optimize=True
+    )
+    expected_elec = (
+        2 * np.einsum("p,qp->q", n[: p.nbf5], dipole_no) + p.ne * origin
+    )
+    expected_nuc = np.einsum("A,Aq->q", charges, coords - origin)
+
+    np.testing.assert_allclose(mu_elec, expected_elec, atol=1e-11)
+    np.testing.assert_allclose(mu_nuc, expected_nuc, atol=1e-11)
+    np.testing.assert_allclose(mu_total, expected_elec + expected_nuc, atol=1e-11)
+    norm = np.linalg.norm(mu_total)
+    assert norm > 1e-8
+    assert f"{norm * 2.54174:15.10f} Debye" in output
 
 
 @pytest.mark.parametrize(

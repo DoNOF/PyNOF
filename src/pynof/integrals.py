@@ -55,6 +55,32 @@ def compute_integrals(wfn, mol, p):
     return S, T, V, H, I, b_mnl, Dipole
 
 
+def compute_dipole(mol, n, C, Dipole, p, origin=None):
+    """Return electronic, nuclear and total dipole vectors in atomic units.
+
+    Psi4 ao_dipole() contains -r about (0, 0, 0). Shifting the electronic
+    term to origin therefore adds Ne*origin. Coordinates are in bohr.
+    """
+    coords, masses, _, charges, _ = mol.to_arrays()
+    if origin is None:
+        origin = np.average(coords, axis=0, weights=masses)
+    origin = np.asarray(origin, dtype=float)
+    if origin.shape != (3,):
+        raise ValueError("Dipole origin must contain three coordinates in bohr")
+
+    C_active = C[:, : p.nbf5]
+    density = 2 * np.einsum(
+        "p,mp,np->mn", n[: p.nbf5], C_active, C_active, optimize=True
+    )
+
+    # Psi4 stores <-r>, so the electronic contraction has a positive sign.
+    electronic = np.einsum("qmn,mn->q", Dipole, density, optimize=True)
+    electronic += p.ne * origin
+    nuclear = np.einsum("A,Aq->q", charges, coords - origin, optimize=True)
+
+    return electronic, nuclear, electronic + nuclear
+
+
 def compute_geom_gradients(wfn, mol, n, C, cj12, ck12, elag, p):
 
     mints = psi4.core.MintsHelper(wfn.basisset())

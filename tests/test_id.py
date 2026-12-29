@@ -291,7 +291,7 @@ def test_id_waits_for_measured_external_energy_change(workdir, monkeypatch):
     monkeypatch.setattr(pynof, "occoptr", fake_occoptr)
     monkeypatch.setattr(pynof, "orboptr", fake_orboptr)
 
-    E, _, _, _ = pynof.compute_energy(mol, p, C=C, n=n, printmode=False)
+    E, _, _, _ = pynof.compute_energy(mol, p, C=C, n=n, printmode=False, dipole=False)
 
     assert occ_energies == [-1.0, -1.0, -2.0, -2.0, -2.0]
     assert history == [None, 0.0, -1.0, 0.0]
@@ -523,7 +523,7 @@ def test_id_checks_residual_after_occupation_update(workdir, monkeypatch):
     monkeypatch.setattr(pynof, "occoptr", fake_occoptr)
     monkeypatch.setattr(pynof, "orboptr", fake_orboptr)
 
-    pynof.compute_energy(mol, p, C=C, n=n, printmode=False)
+    pynof.compute_energy(mol, p, C=C, n=n, printmode=False, dipole=False)
 
     assert len(occ_calls) == 4
     assert residual_calls == [0.0, 1.0, 0.0, 0.0]

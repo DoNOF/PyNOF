@@ -23,6 +23,7 @@ def compute_energy(
     perturb=False,
     erpa=False,
     iter_erpa=0,
+    dipole=True,
 ):
     """Compute Natural Orbital Functional single point energy"""
 
@@ -221,6 +222,9 @@ def compute_energy(
             fmiug0 = fmiug0[perm[: fmiug0.size]]
         cj12, ck12 = pynof.PNOFi_selector(n, p)
 
+    if dipole:
+        _, _, mu_total = pynof.compute_dipole(mol, n, C, Dipole, p)
+
     if p.orb_method == "ID" or p.orb_method == "ADAM":
         np.save(p.title + "_fmiug0.npy", np.array([]) if fmiug0 is None else fmiug0)
 
@@ -242,6 +246,9 @@ def compute_energy(
             print(" {:3d}    {:9.7f}  {:12.8f}".format(i + 1, 2 * n[i], e_val[i]))
 
         print("")
+
+        if dipole:
+            pynof.print_dipole(mu_total)
 
         print("----------------")
         print(" Final Energies ")

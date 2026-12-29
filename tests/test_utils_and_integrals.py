@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+import psi4
 
 import pynof
 from conftest import finite_diff_gradient, make_c_triplet, make_h2o, make_lih
@@ -146,6 +147,63 @@ def test_integral_symmetries(h2o_sto3g):
     # Simetria permutacional de ERIs (mn|sl)
     np.testing.assert_allclose(d.I, np.transpose(d.I, (1, 0, 2, 3)), atol=1e-12)
     np.testing.assert_allclose(d.I, np.transpose(d.I, (2, 3, 0, 1)), atol=1e-12)
+
+
+def _make_h2o_no_com(charge, mul, shift=(0.0, 0.0, 0.0)):
+    coords = np.array(
+        [[0.0, 0.0, 0.116], [0.0, 0.749, -0.453], [0.0, -0.749, -0.453]]
+    ) + np.asarray(shift)
+    lines = [f"{charge} {mul}"]
+    lines += [
+        f"{symbol} {xyz[0]} {xyz[1]} {xyz[2]}"
+        for symbol, xyz in zip(["O", "H", "H"], coords)
+    ]
+    lines += ["units angstrom", "no_com", ""]
+    return pynof.molecule("\n".join(lines))
+
+
+@pytest.mark.parametrize("charge,mul", [(0, 1), (1, 2)])
+def test_compute_dipole_matches_scf_and_origin_translation(workdir, charge, mul):
+    mol = _make_h2o_no_com(charge, mul)
+    p = pynof.param(mol, "sto-3g")
+    p.RI = False
+    psi4.set_options({"reference": "rohf" if mul > 1 else "rhf", "scf_type": "pk"})
+    _, wfn = psi4.energy("HF", molecule=mol, return_wfn=True)
+    reference = np.array([psi4.variable("SCF DIPOLE")[i] for i in range(3)])
+
+    Dipole = np.asarray(psi4.core.MintsHelper(p.wfn.basisset()).ao_dipole())
+    C = wfn.Ca().np
+    n = np.zeros(p.nbf5)
+    n[: p.nbeta] = 1.0
+    n[p.nbeta : p.nalpha] = 0.5
+
+    _, _, mu_zero = pynof.compute_dipole(mol, n, C, Dipole, p, origin=np.zeros(3))
+    mu_elec, mu_nuc, mu_com = pynof.compute_dipole(mol, n, C, Dipole, p)
+    coords, masses, _, _, _ = mol.to_arrays()
+    com = np.average(coords, axis=0, weights=masses)
+
+    # Psi4 uses the global origin with no_com; PyNOF defaults to DoNOF's COM origin.
+    np.testing.assert_allclose(mu_zero, reference, atol=1e-10)
+    np.testing.assert_allclose(mu_com, mu_zero - charge * com, atol=1e-10)
+    np.testing.assert_allclose(mu_elec + mu_nuc, mu_com, atol=1e-12)
+
+    shift_ang = np.array([0.31, -0.27, 0.44])
+    shift_bohr = shift_ang / 0.529177210903
+    mol_shift = _make_h2o_no_com(charge, mul, shift_ang)
+    p_shift = pynof.param(mol_shift, "sto-3g")
+    p_shift.RI = False
+    Dipole_shift = np.asarray(psi4.core.MintsHelper(p_shift.wfn.basisset()).ao_dipole())
+    _, _, mu_shift_zero = pynof.compute_dipole(
+        mol_shift, n, C, Dipole_shift, p_shift, origin=np.zeros(3)
+    )
+    _, _, mu_shift_com = pynof.compute_dipole(mol_shift, n, C, Dipole_shift, p_shift)
+
+    # At a fixed origin mu' = mu + Q*shift; about the COM it is invariant.
+    np.testing.assert_allclose(mu_shift_zero, mu_zero + charge * shift_bohr, atol=1e-9)
+    np.testing.assert_allclose(mu_shift_com, mu_com, atol=1e-9)
+
+    with pytest.raises(ValueError, match="origin"):
+        pynof.compute_dipole(mol, n, C, Dipole, p, origin=np.zeros(2))
 
 
 def test_jk_implementations_match_jit(h2o_sto3g):

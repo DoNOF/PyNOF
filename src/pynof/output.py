@@ -1,6 +1,23 @@
 import numpy as np
 
 
+_DEBYE_PER_AU = 2.54174
+
+
+def print_dipole(mu_total):
+    """Print the dipole norm in Debye and its components in atomic units."""
+    norm = np.linalg.norm(mu_total)
+    print("----------------")
+    print(" Dipole Moment ")
+    print("----------------")
+    print(
+        "{:15.10f} Debye [{:15.10f} ({:15.10f}, {:15.10f}, {:15.10f})]".format(
+            norm * _DEBYE_PER_AU, norm, *mu_total
+        )
+    )
+    print("")
+
+
 def fchk(filename, wfn, mol, jobtype, E_t, elag, n, C, p):
 
     C_new = C.copy()

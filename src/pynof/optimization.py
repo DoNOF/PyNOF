@@ -93,7 +93,9 @@ def energy_optgeo(coords, symbols, p, C=None, n=None, printmode=False):
     p.autozeros(restart=True)
 
     t1 = time()
-    E_t, C, n, fmiug0, grad = pynof.compute_energy(mol, p, C, n, fmiug0, gradients=True, printmode=printmode)
+    E_t, C, n, fmiug0, grad = pynof.compute_energy(
+        mol, p, C, n, fmiug0, gradients=True, printmode=printmode, dipole=printmode
+    )
     t2 = time()
     print("                       Total Energy:", E_t)
 
