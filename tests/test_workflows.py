@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 import pynof
-from conftest import make_h2, make_lih
+from conftest import make_h2, make_h2o, make_lih
 
 
 BOHR_PER_ANGSTROM = 1.0 / 0.529177210903
@@ -203,3 +203,96 @@ def test_hf_guess_uses_requested_molecule(workdir):
 
     assert np.isfinite(E)
     assert C.shape == (p.nbf, p.nbf)
+
+
+def test_h2o_ccpvdz_ebi_ri_adam_converges(workdir):
+    mol = make_h2o()
+    p = pynof.param(mol, "cc-pvdz")
+    p.ipnof = 4
+    p.RI = True
+    p.occ_method = "EBI"
+    p.title = "h2o_ebi"
+
+    E, C, n, _ = pynof.compute_energy(mol, p, printmode=False)
+
+    assert E == pytest.approx(-76.0802, abs=5e-4)
+    assert n.sum() == pytest.approx(5.0, abs=1e-9)
+    assert C.shape == (p.nbf, p.nbf)
+    assert (p.nbf5, p.no0, p.nv, p.ncwo) == (p.nbf, 0, p.nbf, 0)
+    assert p.nvar == p.nbf * (p.nbf - 1) // 2
+
+
+@pytest.mark.parametrize("ipnof", [5, 7, 8])
+def test_ebi_rejects_pair_based_functionals_before_integrals(workdir, monkeypatch, ipnof):
+    mol = make_h2()
+    p = pynof.param(mol, "sto-3g")
+    p.ipnof = ipnof
+    p.occ_method = "EBI"
+    monkeypatch.setattr(
+        pynof, "compute_integrals", lambda *args: pytest.fail("integrals should not be computed")
+    )
+
+    with pytest.raises(ValueError, match="only implemented for PNOF4"):
+        pynof.compute_energy(mol, p, printmode=False)
+
+
+def test_ebi_rejects_open_shell_before_integrals(workdir, monkeypatch):
+    mol = pynof.molecule(
+        """
+0 2
+  H  0.0  0.0  0.0
+"""
+    )
+    p = pynof.param(mol, "sto-3g")
+    p.ipnof = 4
+    p.occ_method = "EBI"
+    monkeypatch.setattr(
+        pynof, "compute_integrals", lambda *args: pytest.fail("integrals should not be computed")
+    )
+
+    with pytest.raises(ValueError, match="closed-shell"):
+        pynof.compute_energy(mol, p, printmode=False)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"guess": "HFIDr"}, {"nofmp2": True}, {"mbpt": True}, {"erpa": True}, {"iter_erpa": 1}],
+)
+def test_ebi_rejects_pair_based_guess_and_postprocessing(workdir, monkeypatch, kwargs):
+    mol = make_h2()
+    p = pynof.param(mol, "sto-3g")
+    p.ipnof = 4
+    p.occ_method = "EBI"
+    monkeypatch.setattr(
+        pynof, "compute_integrals", lambda *args: pytest.fail("integrals should not be computed")
+    )
+
+    with pytest.raises(ValueError, match="pair-based"):
+        pynof.compute_energy(mol, p, printmode=False, **kwargs)
+
+
+def test_ebi_rotations_use_full_space_gradient(workdir, monkeypatch):
+    from pynof.energy import _configure_ebi
+
+    mol = make_h2o()
+    p = pynof.param(mol, "6-31G")
+    p.ipnof = 4
+    p.occ_method = "EBI"
+    assert p.no0 > 0
+    _configure_ebi(p)
+
+    assert (p.nbf5, p.no0, p.nv, p.ncwo) == (p.nbf, 0, p.nbf, 0)
+    assert p.nvar == p.nbf * (p.nbf - 1) // 2
+    C = np.eye(p.nbf)
+    n = np.zeros(p.nbf)
+    cj12 = np.zeros((p.nbf, p.nbf))
+    ck12 = np.zeros((p.nbf, p.nbf))
+    elag = np.zeros((p.nbf, p.nbf))
+    Hmat = np.zeros((p.nbf, p.nbf))
+    monkeypatch.setattr(pynof, "rotate_orbital", lambda y, C, p: C)
+    monkeypatch.setattr(pynof, "computeLagrange2", lambda *args: (elag, Hmat))
+
+    _, grad = pynof.calcorbeg(
+        np.zeros(p.nvar), n, cj12, ck12, C, None, None, None, p
+    )
+    assert grad.shape == (p.nvar,)

@@ -5,6 +5,36 @@ import pynof
 import psi4
 
 
+def _configure_ebi(p):
+    """Configure the full-space, independent-occupation PNOF4 EBI method."""
+    if p.ipnof != 4:
+        raise ValueError("EBI is only implemented for PNOF4")
+    if p.nsoc != 0:
+        raise ValueError("EBI currently supports only closed-shell PNOF4")
+
+    ndns = p.ndoc + p.nsoc
+    nv = p.nbf - p.no1 - p.nsoc
+    if (
+        p.no1 < 0
+        or p.ndoc < 0
+        or p.nsoc < 0
+        or p.no1 + p.ndoc != p.nbeta
+        or p.nbeta + p.nsoc != p.nalpha
+        or p.nalpha > p.nbf
+    ):
+        raise ValueError("EBI requires consistent NO1, NDOC and NSOC subspaces")
+    if not 0 < p.ndoc < nv:
+        raise ValueError("EBI requires active strong and virtual orbitals")
+
+    p.ndns = ndns
+    p.nbf5 = p.nbf
+    p.no0 = 0
+    p.nv = nv
+    p.nac = nv
+    p.ncwo = 0
+    p.nvar = p.nbf * (p.nbf - 1) // 2
+
+
 def compute_energy(
     mol,
     p=None,
@@ -27,7 +57,14 @@ def compute_energy(
 ):
     """Compute Natural Orbital Functional single point energy"""
 
-    p.validate_active_space()
+    if p.occ_method == "EBI":
+        _configure_ebi(p)
+        if guess == "HFIDr":
+            raise ValueError("EBI does not support the pair-based HFIDr guess")
+        if nofmp2 or mbpt or erpa or iter_erpa > 0:
+            raise ValueError("EBI does not support pair-based post-processing")
+    else:
+        p.validate_active_space()
     if p.orb_method == "ID" or guess == "HFIDr":
         fmiug0 = pynof.validate_fmiug0(fmiug0, p.nbf)
     t1 = time()
@@ -42,7 +79,8 @@ def compute_energy(
         print("Inactive Doubly occupied orbitals up to     (NO1)    =", p.no1)
         print("No. considered Strongly Doubly occupied MOs (NDOC)   =", p.ndoc)
         print("No. considered Strongly Singly occupied MOs (NSOC)   =", p.nsoc)
-        print("No. of Weakly occ. per St. Doubly occ.  MOs (NCWO)   =", p.ncwo)
+        if p.occ_method != "EBI":
+            print("No. of Weakly occ. per St. Doubly occ.  MOs (NCWO)   =", p.ncwo)
         print("Dimension of the Nat. Orb. subspace         (NBF5)   =", p.nbf5)
         print("No. of electrons                                     =", p.ne)
         print("Multiplicity                                         =", p.mul)
@@ -80,20 +118,14 @@ def compute_energy(
              #p.nv = p.nbf5 - p.no1 - p.nsoc
             gamma = pynof.compute_gammas_softmax(p.ndoc, p.ncwo)
         if p.occ_method == "EBI":
-            p.nbf5 = p.nbf
-            p.nvar = int(p.nbf * (p.nbf - 1) / 2)
-            p.nv = p.nbf
-            gamma = pynof.compute_gammas_ebi(p.ndoc, p.nbf)
+            gamma = pynof.compute_gammas_ebi(p.ndoc, p.nbf, p.no1, p.nsoc)
     else:
         if p.occ_method == "Trigonometric":
             gamma = pynof.n_to_gammas_trigonometric(n, p.no1, p.ndoc, p.ndns, p.ncwo)
         if p.occ_method == "Softmax":
             gamma = pynof.n_to_gammas_softmax(n, p.no1, p.ndoc, p.ndns, p.ncwo)
         if p.occ_method == "EBI":
-            p.nbf5 = p.nbf
-            p.nvar = int(p.nbf * (p.nbf - 1) / 2)
-            p.nv = p.nbf
-            gamma = pynof.n_to_gammas_ebi(n)
+            gamma = pynof.n_to_gammas_ebi(n, p.no1, p.ndoc, p.ndns)
 
     elag = np.zeros((p.nbf, p.nbf))
 

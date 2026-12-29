@@ -444,19 +444,32 @@ def n_to_gammas_softmax(n, no1, ndoc, ndns, ncwo):
 
     return gamma
 
-def n_to_gammas_ebi(n):
-    """Transform n to gammas in the ebi encoding
+def ebi_variable_indices(no1, ndoc, ndns, nbf5):
+    """Indices optimized by EBI; frozen and singly occupied orbitals are fixed."""
+    if no1 < 0 or ndoc < 0 or ndns < ndoc or no1 + ndns > nbf5:
+        raise ValueError("Invalid EBI occupation subspaces")
+    strong = np.arange(no1, no1 + ndoc)
+    virtual = np.arange(no1 + ndns, nbf5)
+    return np.concatenate((strong, virtual))
 
-    x_p = erf^-1 (2n_p - 1)
 
-    """
-
-    nv = np.shape(n)[0]
-    gamma = np.zeros((nv))
-    for i in range(nv):
-        gamma[i] = sp.special.erfinv(2 * n[i] - 1)
-
-    return gamma
+def n_to_gammas_ebi(n, no1=0, ndoc=None, ndns=None):
+    """Transform active occupations, keeping restart variables finite at endpoints."""
+    n = np.asarray(n, dtype=float)
+    if (
+        n.ndim != 1
+        or not np.all(np.isfinite(n))
+        or np.any(n < 0.0)
+        or np.any(n > 1.0)
+    ):
+        raise ValueError("EBI occupations must be a finite one-dimensional array in [0, 1]")
+    if ndoc is not None:
+        if ndns is None:
+            raise ValueError("ndns is required when selecting EBI variable occupations")
+        indices = ebi_variable_indices(no1, ndoc, ndns, n.size)
+        n = n[indices]
+    eps = np.finfo(float).eps
+    return sp.special.erfinv(2 * np.clip(n, eps, 1.0 - eps) - 1)
 
 
 @njit(cache=True)
@@ -496,19 +509,16 @@ def compute_gammas_softmax(ndoc, ncwo):
     
     return gamma
 
-# @njit(jit=True,cache=True)
-def compute_gammas_ebi(ndoc, nbf):
-    """Compute a guess for gammas in the softmax parameterization
-    of the occupation numbers"""
+def compute_gammas_ebi(ndoc, nbf, no1=0, nsoc=0):
+    """Return a finite guess; interior targets satisfy the sum rule directly."""
+    nv = nbf - no1 - nsoc
+    if no1 < 0 or nsoc < 0 or ndoc < 0 or nv <= 0 or ndoc > nv:
+        raise ValueError("Invalid EBI occupation subspaces")
+    if ndoc == 0 or ndoc == nv:
+        return np.zeros(nv)
 
-    # TODO: Add equations and look to reduce a variable
-
-    nv = nbf
-    gamma = np.zeros((nv))
-    for i in range(ndoc):
-        gamma[i] = sp.special.erfinv(2 * 0.999 - 1)
-    val = ndoc * (1.0 - 0.999)
-    for i in range(ndoc, nv):
-        gamma[i] = sp.special.erfinv(2 * val / nv - 1)
-
+    gamma = np.empty(nv)
+    gamma[:ndoc] = sp.special.erfinv(2 * 0.999 - 1)
+    weak_occupation = ndoc * (1.0 - 0.999) / (nv - ndoc)
+    gamma[ndoc:] = sp.special.erfinv(2 * weak_occupation - 1)
     return gamma

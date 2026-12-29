@@ -1,8 +1,8 @@
 import pynof
 import numpy as np
 from numba import prange, njit, jit
-from scipy.optimize import minimize
-import math
+from scipy.optimize import brentq
+from scipy.special import erf
 
 try:
     import cupy as cp
@@ -809,7 +809,17 @@ def ocupacion(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo, occ_method):
     elif occ_method == "Softmax":
         n, dn_dgamma = ocupacion_softmax(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo)
     elif occ_method == "EBI":
-        n, dn_dgamma = ocupacion_ebi(gamma, ndoc)
+        gamma = np.asarray(gamma, dtype=float)
+        indices = pynof.ebi_variable_indices(no1, ndoc, ndns, nbf5)
+        if gamma.size != indices.size or nv != indices.size:
+            raise ValueError("EBI gamma and variable subspace sizes are inconsistent")
+        n_variable, dn_variable = ocupacion_ebi(gamma, ndoc)
+        n = np.zeros(nbf5)
+        dn_dgamma = np.zeros((nbf5, nv))
+        n[:no1] = 1.0
+        n[no1 + ndoc : no1 + ndns] = 0.5
+        n[indices] = n_variable
+        dn_dgamma[indices, :] = dn_variable
     return n, dn_dgamma
 
 
@@ -918,96 +928,54 @@ def ocupacion_softmax(x, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo):
     return n, dn_dx
 
 
-# @jit(cache=True)
-def D_deviation_ebi(mu, x, N):
-    """Derivative from gamma of the loss function used in ebi
-
-    df/dmu = 2 * (N- sum_p n_p) * (-sum_p dn_p/dmu)
-
-    """
-
-    nv = np.shape(x)[0]
-
-    # n_p
-    sum_n = 0
-    for i in range(nv):
-        sum_n += (1 + math.erf(x[i] + mu[0])) / 2
-
-    # dn_p/dmu = 1/sqrt(pi) * exp(-(x_p + mu)^2)
-    sum_dn = 0
-    for i in range(nv):
-        sum_dn += 1 / np.sqrt(np.pi) * np.exp(-((x[i] + mu[0]) ** 2))
-
-    D_dev = -2 * (N - sum_n) * sum_dn
-
-    return D_dev
+def _ebi_occupations(x, mu):
+    return 0.5 * (1.0 + erf(x + mu))
 
 
-# @jit(cache=True)
-def deviation_ebi(mu, x, N):
-    """Loss function used in ebi: Squared deviation from N/2 of the
-    occupation numbers
+def _ebi_chemical_potential(x, N):
+    """Solve sum_p n_p(mu) = N with a checked, bracketed root."""
+    if not 0.0 <= N <= x.size:
+        raise ValueError("EBI electron target must be between zero and the variable count")
+    if N == 0.0 or N == x.size:
+        return None
 
-    f = (N - \sum_i n_i)^2
+    def deviation(mu):
+        return np.sum(_ebi_occupations(x, mu)) - N
 
-    """
+    lower = -1.0 - np.max(np.abs(x))
+    upper = 1.0 + np.max(np.abs(x))
+    while deviation(lower) > 0.0 or deviation(upper) < 0.0:
+        lower *= 2.0
+        upper *= 2.0
+        if max(abs(lower), abs(upper)) > 1e6:
+            raise RuntimeError("Could not bracket the EBI chemical potential")
+    mu = brentq(deviation, lower, upper, xtol=1e-13, rtol=1e-14)
+    if not np.isfinite(mu) or abs(deviation(mu)) > 1e-11 * max(1.0, N):
+        raise RuntimeError("EBI chemical potential solve did not satisfy the sum rule")
+    return mu
 
-    nv = np.shape(x)[0]
 
-    n = np.zeros(nv)
-    for i in range(nv):
-        n[i] += (1 + math.erf(x[i] + mu[0])) / 2
-    sum_n = np.sum(n)
-
-    dev = (N - sum_n) ** 2
-
-    return dev
-
-
-# @jit(cache=True)
 def ocupacion_ebi(x, N):
-    """Transform gammas to n according to the ebi
-    parameterization of the occupation numbers
+    """Map EBI variables to occupations and their exact constrained Jacobian."""
+    x = np.asarray(x, dtype=float)
+    if x.ndim != 1 or x.size == 0 or not np.all(np.isfinite(x)):
+        raise ValueError("EBI variables must be a finite, nonempty one-dimensional array")
 
-    n_p = (1 + erf(x_p + mu)) / 2
+    mu = _ebi_chemical_potential(x, N)
+    if mu is None:
+        n = np.full(x.size, N / x.size)
+        return n, np.zeros((x.size, x.size))
 
-    dn_p/dx_p = erf'(x_p + \mu) * (1 + d\mu/dx_p) / 2
-    dn_p/dx_q = erf'(x_p + \mu) * d\mu/dx_q / 2
+    shifted = x + mu
+    n = _ebi_occupations(x, mu)
+    weights = np.exp(-(shifted**2)) / np.sqrt(np.pi)
+    denominator = np.sum(weights)
+    if not np.isfinite(denominator) or denominator == 0.0:
+        raise RuntimeError("EBI chemical potential produced a singular Jacobian")
 
-    dmu/dx_p = - erf'(x_p + \mu)/(sum_q erf'(x_q + \mu))
-    """
-
-    nv = np.shape(x)[0]
-
-    mu = [0.0]
-    res = minimize(deviation_ebi, mu, args=(x, N), jac=D_deviation_ebi, method="CG")
-    mu = res.x[0]
-    dev = res.fun
-    nit = res.nit
-    success = res.success
-
-    # n_p
-    n = np.zeros(nv)
-    for i, xi in enumerate(x):
-        n[i] = (1 + math.erf(xi + mu)) / 2
-
-    # dmu/dx_p
-    den = 0
-    for i in range(nv):
-        den += np.exp(-((x[i] + mu) ** 2))
-    D_mu_x = np.zeros(nv)
-    for i in range(nv):
-        D_mu_x[i] = -np.exp(-((x[i] + mu) ** 2)) / den
-
-    # dn_p/dx_
-    D_n_x = np.zeros((nv, nv))
-    for i in range(nv):
-        for j in range(nv):
-            if i == j:
-                D_n_x[i, j] = 1 / np.sqrt(np.pi) * np.exp(-((x[i] + mu) ** 2)) * (1 + D_mu_x[j])
-            else:
-                D_n_x[i, j] = 1 / np.sqrt(np.pi) * np.exp(-((x[i] + mu) ** 2)) * D_mu_x[j]
-
+    dmu_dx = -weights / denominator
+    D_n_x = weights[:, None] * dmu_dx[None, :]
+    D_n_x[np.diag_indices(x.size)] += weights
     return n, D_n_x
 
 

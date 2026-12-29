@@ -161,3 +161,27 @@ def test_der_cjckd4_matches_fd_when_sf_clamped():
     grad_analytic = pynof.calcoccg(x, J_MO, K_MO, H_core, p)
     grad_fd = finite_diff_gradient(lambda g: pynof.calcocce(g, J_MO, K_MO, H_core, p), x)
     np.testing.assert_allclose(grad_analytic, grad_fd, atol=1e-6, rtol=1e-5)
+
+
+@pytest.mark.parametrize("no1", [0, 1])
+@pytest.mark.parametrize("strong_x, high_sf", [(2.0, False), (0.2, True)])
+def test_ebi_pnof4_gradient_with_no1_in_both_sf_regimes(no1, strong_x, high_sf):
+    p = make_params(ipnof=4, no1=no1, ndoc=4, nsoc=0, ncwo=2, occ_method="EBI")
+    p.nbf5 = no1 + 8
+    p.nv = 8
+    x = np.concatenate((np.full(4, strong_x), np.full(4, -strong_x)))
+
+    n, _ = pynof.ocupacion(
+        x, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method
+    )
+    sf = np.sum(1.0 - n[no1 : p.nbeta])
+    assert (sf > 1.0) == high_sf
+    assert np.all(n[no1 : p.nbeta] >= 0.5)
+    assert np.all(n[p.nbeta :] <= 0.5)
+
+    J_MO, K_MO, H_core = random_mo_integrals(p.nbf5, seed=19 + no1)
+    grad_analytic = pynof.calcoccg(x, J_MO, K_MO, H_core, p)
+    grad_fd = finite_diff_gradient(lambda g: pynof.calcocce(g, J_MO, K_MO, H_core, p), x)
+    assert np.all(np.isfinite(grad_analytic))
+    assert np.all(np.isfinite(grad_fd))
+    np.testing.assert_allclose(grad_analytic, grad_fd, atol=2e-6, rtol=1e-5, equal_nan=False)
