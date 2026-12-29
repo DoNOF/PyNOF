@@ -24,6 +24,20 @@ def read_fmiug0(title="pynof"):
     return fmiug0
 
 
+def validate_fmiug0(fmiug0, nbf):
+    if fmiug0 is None:
+        return None
+    fmiug0 = np.asarray(fmiug0)
+    if fmiug0.size == 0:
+        return None
+    if fmiug0.ndim != 1 or fmiug0.size != nbf:
+        raise ValueError(
+            f"Invalid fmiug0 restart: expected a one-dimensional array with size {nbf}, "
+            f"got shape {fmiug0.shape}"
+        )
+    return fmiug0
+
+
 def read_all(title="pynof"):
     C = read_C(title)
     n = read_n(title)

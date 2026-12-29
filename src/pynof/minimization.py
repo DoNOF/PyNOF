@@ -47,10 +47,10 @@ def hfidr(C, H, I, b_mnl, E_nuc, p, printmode):
             E_old = E
 
             fmiug = pynof.fmiug_scaling(
-                fmiug0, elag, i_ext, p.nzeros, p.nbf, p.noptorb, p.scaling
+                fmiug0, elag, i_ext, p.nzeros, p.nbf, p.scaling
             )
 
-            fmiug0, W = pynof.diagonalize_fmiug(fmiug, p.noptorb)
+            fmiug0, W = pynof.diagonalize_fmiug(fmiug)
             C = np.matmul(C, W)
             E, elag, sumdiff, maxdiff = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12, ck12, p)
 
@@ -62,7 +62,7 @@ def hfidr(C, H, I, b_mnl, E_nuc, p, printmode):
                             i_ext, i_int, E, E + E_nuc, E_diff, maxdiff
                         )
                     )
-                for i in range(p.noptorb):
+                for i in range(p.nbf):
                     fmiug0[i] = elag[i][i]
                 ext = False
                 break
@@ -103,6 +103,7 @@ def occoptr(gamma, C, H, I, b_mnl, p):
 
 def orboptr(C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, p, printmode, E_diff_prev=_E_DIFF_UNSET):
 
+    fmiug0 = pynof.validate_fmiug0(fmiug0, p.nbf)
     i_int = 0
     success_orb = False
 
@@ -136,7 +137,7 @@ def orboptr(C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, p, printmode, E
         maxlp = p.maxloop
 
     fmiug = np.zeros((p.nbf, p.nbf))
-    fk = np.zeros((maxlp, p.noptorb, p.noptorb))
+    fk = np.zeros((maxlp, p.nbf, p.nbf))
     bdiis = np.zeros((maxlp + 1, maxlp + 1))
     cdiis = np.zeros(maxlp + 1)
     iloop = 0
@@ -148,14 +149,14 @@ def orboptr(C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, p, printmode, E
 
         # scaling
         fmiug = pynof.fmiug_scaling(
-            fmiug0, elag, i_ext, p.nzeros, p.nbf, p.noptorb, p.scaling
+            fmiug0, elag, i_ext, p.nzeros, p.nbf, p.scaling
         )
         if p.diis and maxdiff < p.thdiis:
             fk, fmiug, idiis, bdiis = pynof.fmiug_diis(
-                fk, fmiug, idiis, bdiis, cdiis, maxdiff, p.noptorb, p.ndiis, p.perdiis
+                fk, fmiug, idiis, bdiis, cdiis, maxdiff, p.ndiis, p.perdiis
             )
 
-        eigval, eigvec = pynof.diagonalize_fmiug(fmiug, p.noptorb)
+        eigval, eigvec = pynof.diagonalize_fmiug(fmiug)
         fmiug0 = eigval
 
         C = np.matmul(C, eigvec)

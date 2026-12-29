@@ -27,6 +27,8 @@ def compute_energy(
     """Compute Natural Orbital Functional single point energy"""
 
     p.validate_active_space()
+    if p.orb_method == "ID" or guess == "HFIDr":
+        fmiug0 = pynof.validate_fmiug0(fmiug0, p.nbf)
     t1 = time()
 
     wfn = p.wfn

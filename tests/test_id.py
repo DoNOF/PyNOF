@@ -43,7 +43,7 @@ def test_fmiug_scaling_can_disable_decade_scaling():
     elag = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]])
     fmiug0 = np.array([10.0, 11.0, 12.0])
 
-    fmiug = pynof.fmiug_scaling(fmiug0, elag, 1, 0, 3, 3, scaling=False)
+    fmiug = pynof.fmiug_scaling(fmiug0, elag, 1, 0, 3, scaling=False)
 
     off_diagonal = elag - elag.T
     expected = np.tril(off_diagonal, -1) + np.tril(off_diagonal, -1).T
@@ -51,15 +51,37 @@ def test_fmiug_scaling_can_disable_decade_scaling():
     np.testing.assert_allclose(fmiug, expected, atol=1e-14)
 
 
-def test_diagonalize_fmiug_only_mixes_active_orbitals():
-    fmiug = np.diag([-2.0, 1.0, 0.0, 0.0])
+def test_diagonalize_fmiug_uses_full_matrix():
+    fmiug = np.array([[1.0, 0.2, 0.3], [0.2, 2.0, 0.4], [0.3, 0.4, 3.0]])
 
-    eigval, W = pynof.diagonalize_fmiug(fmiug, 2)
+    eigval, W = pynof.diagonalize_fmiug(fmiug)
 
-    np.testing.assert_allclose(eigval, [-2.0, 1.0], atol=1e-14)
-    np.testing.assert_allclose(W[:2, 2:], 0.0, atol=1e-14)
-    np.testing.assert_allclose(W[2:, :2], 0.0, atol=1e-14)
-    np.testing.assert_allclose(W[2:, 2:], np.eye(2), atol=1e-14)
+    assert eigval.shape == (3,)
+    assert np.max(np.abs(W[2, :2])) > 1e-6
+    np.testing.assert_allclose(W.T @ W, np.eye(3), atol=1e-14)
+    np.testing.assert_allclose(W @ np.diag(eigval) @ W.T, fmiug, atol=1e-14)
+
+
+def test_validate_fmiug0_restart_length():
+    assert pynof.validate_fmiug0(None, 3) is None
+    assert pynof.validate_fmiug0(np.array([]), 3) is None
+    fmiug0 = np.arange(3.0)
+    assert pynof.validate_fmiug0(fmiug0, 3) is fmiug0
+
+    with pytest.raises(ValueError, match="fmiug0"):
+        pynof.validate_fmiug0(np.zeros(2), 3)
+
+
+def test_compute_energy_rejects_reduced_fmiug0_before_integrals(workdir, monkeypatch):
+    mol = make_h2()
+    p = pynof.param(mol, "sto-3g")
+    p.orb_method = "ID"
+    monkeypatch.setattr(
+        pynof, "compute_integrals", lambda *args: pytest.fail("integrals should not be computed")
+    )
+
+    with pytest.raises(ValueError, match="fmiug0"):
+        pynof.compute_energy(mol, p, fmiug0=np.zeros(p.nbf - 1), printmode=False)
 
 
 @pytest.mark.parametrize("maker", [make_h2, make_lih])
@@ -80,14 +102,13 @@ def test_hfidr_converges_energy_and_lagrange(workdir, maker, scaling):
     assert maxdiff < p.threshl
     assert E + mol.nuclear_repulsion_energy() == pytest.approx(E_psi4, abs=2e-4)
     assert np.max(np.abs(C - C0)) > 1e-3
-    assert fmiug0.shape == (p.noptorb,)
+    assert fmiug0.shape == (p.nbf,)
 
 
-def test_orboptr_noptorb_preserves_external_orbitals(workdir):
+def test_orboptr_uses_full_orbital_space(workdir):
     mol = make_lih()
     p = pynof.param(mol, "sto-3g")
     p.set_ncwo(1)
-    p.noptorb = p.nbf5
     p.scaling = False
     p.diis = False
     p.maxloop = 1
@@ -101,15 +122,13 @@ def test_orboptr_noptorb_preserves_external_orbitals(workdir):
     )
 
     assert nit == 0
-    assert fmiug0.shape == (p.noptorb,)
-    assert np.max(np.abs(C1[:, : p.noptorb] - C[:, : p.noptorb])) > 1e-6
-    np.testing.assert_allclose(C1[:, p.noptorb :], C[:, p.noptorb :], atol=1e-14)
+    assert fmiug0.shape == (p.nbf,)
+    assert np.max(np.abs(C1 - C)) > 1e-6
 
 
 def test_orboptr_adaptive_scaling_uses_reference_and_strict_iteration(monkeypatch):
     p = SimpleNamespace(
         nbf=2,
-        noptorb=2,
         threshl=1e-3,
         scaling=True,
         nzeros=0,
@@ -132,7 +151,7 @@ def test_orboptr_adaptive_scaling_uses_reference_and_strict_iteration(monkeypatc
     monkeypatch.setattr(
         pynof,
         "diagonalize_fmiug",
-        lambda fmiug, noptorb: (np.zeros(noptorb), np.eye(p.nbf)),
+        lambda fmiug: (np.zeros(p.nbf), np.eye(p.nbf)),
     )
     C = np.eye(p.nbf)
     n = np.array([1.0, 0.0])
@@ -156,7 +175,6 @@ def test_orboptr_adaptive_scaling_uses_reference_and_strict_iteration(monkeypatc
 def test_orboptr_early_return_checks_previous_energy(monkeypatch):
     p = SimpleNamespace(
         nbf=2,
-        noptorb=2,
         threshl=1e-3,
         threshe=1e-4,
         scaling=False,
@@ -174,9 +192,9 @@ def test_orboptr_early_return_checks_previous_energy(monkeypatch):
     def fake_energy(C, n, H, I, b_mnl, cj12, ck12, params):
         return 0.0, np.zeros((params.nbf, params.nbf)), 0.0, 0.0
 
-    def fake_diagonalize(fmiug, noptorb):
+    def fake_diagonalize(fmiug):
         diagonalizations.append(True)
-        return np.arange(1.0, noptorb + 1.0), np.eye(p.nbf)
+        return np.arange(1.0, p.nbf + 1.0), np.eye(p.nbf)
 
     monkeypatch.setattr(pynof, "ENERGY1r", fake_energy)
     monkeypatch.setattr(pynof, "diagonalize_fmiug", fake_diagonalize)
@@ -307,7 +325,7 @@ def test_orboptr_initializes_missing_fmiug0_after_early_exit(workdir, monkeypatc
 
     assert not success
     assert fmiug0 is not None
-    assert fmiug0.shape == (p.noptorb,)
+    assert fmiug0.shape == (p.nbf,)
     assert np.all(np.isfinite(fmiug0))
 
 
@@ -401,7 +419,7 @@ def test_orboptr_diis_supports_maxloop_31(workdir):
     )
 
     assert nit == 30
-    assert fmiug0.shape == (p.noptorb,)
+    assert fmiug0.shape == (p.nbf,)
 
 
 def test_early_converged_restart_serializes_empty_fmiug0(workdir):
@@ -434,7 +452,7 @@ def test_hfidr_guess_initializes_id_diagonal(workdir, monkeypatch):
     p.occ_method = "Softmax"
     p.orb_method = "ID"
     p.title = "id_hfidr_guess"
-    expected = np.arange(1.0, p.noptorb + 1.0)
+    expected = np.arange(1.0, p.nbf + 1.0)
     captured = []
 
     class StopCalculation(Exception):

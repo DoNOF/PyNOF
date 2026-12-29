@@ -65,8 +65,6 @@ class param:
         self.nbf5 = no1 + self.nac + self.nsoc  # JFHLY warning: nbf must be >nbf5
         self.no0 = self.nbf - self.nbf5
 
-        noptorb = self.nbf
-
         self.title = "pynof"
         self.maxit = 1000  # Número máximo de iteraciones de Occ-SCF
         self.no1 = no1  # Número de orbitales inactivos con ocupación 1
@@ -89,7 +87,6 @@ class param:
         self.ndiis = 5  # Número de ciclos para interpolar matriz de Fock generalizada en DIIS
         self.perdiis = True  # Aplica DIIS cada NDIIS (True) o después de NDIIS (False)
         self.ncwo = ncwo  # Número de orbitales débilmente ocupados acoplados a cada orbital fueremtente ocupado
-        self.noptorb = noptorb  # Número de orbitales a optimizar Nbf5 <= Noptorb <= Nbf
         self.scaling = True
         self.nv = self.ncwo * self.ndoc
         self.nvar = int(self.nbf * (self.nbf - 1) / 2) - int(self.no0 * (self.no0 - 1) / 2)
@@ -127,10 +124,9 @@ class param:
     def validate_active_space(self):
         if self.ndoc > 0 and self.ncwo < 1:
             raise ValueError("ncwo must be >= 1 when ndoc > 0")
-        if not self.nbf5 <= self.noptorb <= self.nbf:
+        if self.nbf5 > self.nbf:
             raise ValueError(
-                f"Invalid active space: expected nbf5 <= noptorb <= nbf, "
-                f"got {self.nbf5} <= {self.noptorb} <= {self.nbf}"
+                f"Invalid active space: expected nbf5 <= nbf, got nbf5={self.nbf5}, nbf={self.nbf}"
             )
 
     def set_ncwo(self, ncwo):

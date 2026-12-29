@@ -90,9 +90,7 @@ def computeLagrange(F, C, p):
 
     # Compute Lagrange multipliers
     elag = np.zeros((p.nbf, p.nbf))
-    elag[0 : p.noptorb, 0 : p.nbf5] = np.einsum("mi,mj->ij", C[:, 0 : p.noptorb], G, optimize=True)[
-        0 : p.noptorb, 0 : p.nbf5
-    ]
+    elag[:, : p.nbf5] = np.einsum("mi,mj->ij", C, G, optimize=True)
 
     return elag
 
@@ -255,39 +253,37 @@ def ENERGY1r(C, n, H, I, b_mnl, cj12, ck12, p):
 
     return E, elag, sumdiff, maxdiff
 
-def fmiug_scaling(fmiug0, elag, i_ext, nzeros, nbf, noptorb, scaling=True):
+def fmiug_scaling(fmiug0, elag, i_ext, nzeros, nbf, scaling=True):
 
     # scaling
-    fmiug = np.zeros((nbf, nbf))
+    fmiug0 = pynof.validate_fmiug0(fmiug0, nbf)
     if fmiug0 is None:
-        fmiug[:noptorb, :noptorb] = (elag[:noptorb, :noptorb] + elag[:noptorb, :noptorb].T) / 2
+        fmiug = (elag + elag.T) / 2
 
     else:
-        fmiug[:noptorb, :noptorb] = elag[:noptorb, :noptorb] - elag[:noptorb, :noptorb].T
+        fmiug = elag - elag.T
         fmiug = np.tril(fmiug, -1) + np.tril(fmiug, -1).T
         if scaling:
             for k in range(nzeros + 9 + 1):
                 fmiug[(abs(fmiug) > 10 ** (9 - k)) & (abs(fmiug) < 10 ** (10 - k))] *= 0.1
-        np.fill_diagonal(fmiug[:noptorb, :noptorb], fmiug0[:noptorb])
+        np.fill_diagonal(fmiug, fmiug0)
 
     return fmiug
 
 
-def diagonalize_fmiug(fmiug, noptorb):
+def diagonalize_fmiug(fmiug):
 
-    eigval, eigvec = np.linalg.eigh(fmiug[:noptorb, :noptorb])
-    W = np.eye(fmiug.shape[0])
-    W[:noptorb, :noptorb] = eigvec
-    return eigval, W
+    return np.linalg.eigh(fmiug)
 
 
 @njit(boundscheck=True)
-def fmiug_diis(fk, fmiug, idiis, bdiis, cdiis, maxdiff, noptorb, ndiis, perdiis):
+def fmiug_diis(fk, fmiug, idiis, bdiis, cdiis, maxdiff, ndiis, perdiis):
 
-    fk[idiis, 0:noptorb, 0:noptorb] = fmiug[0:noptorb, 0:noptorb]
+    nbf = fmiug.shape[0]
+    fk[idiis, 0:nbf, 0:nbf] = fmiug[0:nbf, 0:nbf]
     for m in range(idiis + 1):
         bdiis[m][idiis] = 0
-        for i in range(noptorb):
+        for i in range(nbf):
             for j in range(i):
                 bdiis[m][idiis] = bdiis[m][idiis] + fk[m][i][j] * fk[idiis][j][i]
         bdiis[idiis][m] = bdiis[m][idiis]
@@ -301,7 +297,7 @@ def fmiug_diis(fk, fmiug, idiis, bdiis, cdiis, maxdiff, noptorb, ndiis, perdiis)
         cdiis[idiis + 1] = -1.0
         x = np.linalg.solve(bdiis[0 : idiis + 2, 0 : idiis + 2], cdiis[0 : idiis + 2])
 
-        for i in range(noptorb):
+        for i in range(nbf):
             for j in range(i):
                 fmiug[i][j] = 0.0
                 for k in range(idiis + 1):
