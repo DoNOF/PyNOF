@@ -714,6 +714,8 @@ def ocupacion_trigonometric(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo):
     """Transform gammas to n according to the trigonometric
     parameterization of the occupation numbers"""
 
+    if ndoc > 0 and ncwo < 1:
+        raise ValueError("ncwo must be >= 1 when ndoc > 0")
     n = np.zeros((nbf5))
     dn_dgamma = np.zeros((nbf5, nv))
     dni_dgammai = np.zeros((nbf5))
@@ -776,6 +778,8 @@ def ocupacion_softmax(x, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo):
     """Transform gammas to n according to the softmax
     parameterization of the occupation numbers"""
 
+    if ndoc > 0 and ncwo < 1:
+        raise ValueError("ncwo must be >= 1 when ndoc > 0")
     n = np.zeros((nbf5))
     dn_dx = np.zeros((nbf5, nv))
 

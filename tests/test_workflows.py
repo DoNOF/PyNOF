@@ -114,3 +114,17 @@ def test_h2_analytical_nuclear_gradient_matches_fd(workdir, use_ri):
     grad_z2_analytic = grad[5]  # componente z del segundo H
     grad_z2_fd = (E_plus - E_minus) / (2.0 * dr * BOHR_PER_ANGSTROM)
     assert grad_z2_analytic == pytest.approx(grad_z2_fd, abs=5e-4)
+
+
+def test_hf_guess_uses_requested_molecule(workdir):
+    mol = make_h2()
+    p = pynof.param(mol, "sto-3g")
+    p.orb_method = "ID"
+    p.occ_method = "Softmax"
+    p.title = "hf_requested_molecule"
+    make_lih()  # Cambia la molécula activa global antes del guess.
+
+    E, C, _, _ = pynof.compute_energy(mol, p, guess="HF", printmode=False)
+
+    assert np.isfinite(E)
+    assert C.shape == (p.nbf, p.nbf)

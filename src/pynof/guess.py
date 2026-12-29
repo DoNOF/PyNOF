@@ -15,7 +15,10 @@ def read_n(title="pynof"):
 
 
 def read_fmiug0(title="pynof"):
-    fmiug0 = np.load(title + "_fmiug0.npy")
+    try:
+        fmiug0 = np.load(title + "_fmiug0.npy")
+    except FileNotFoundError:
+        return None
     if fmiug0.size == 0:
         return None
     return fmiug0

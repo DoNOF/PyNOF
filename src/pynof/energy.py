@@ -26,6 +26,7 @@ def compute_energy(
 ):
     """Compute Natural Orbital Functional single point energy"""
 
+    p.validate_active_space()
     t1 = time()
 
     wfn = p.wfn
@@ -61,7 +62,7 @@ def compute_energy(
             if fmiug0 is None:
                 fmiug0 = fmiug0guess
         else:
-            EHF, wfn_HF = psi4.energy(guess, return_wfn=True)
+            EHF, wfn_HF = psi4.energy(guess, molecule=mol, return_wfn=True)
             EHF = EHF - E_nuc
             C = wfn_HF.Ca().np
     else:
@@ -99,6 +100,7 @@ def compute_energy(
     itlim = 0
     E, E_old, E_diff = 9999, 9999, 9999
     E_diff_id = None
+    converged = False
     if p.orb_method == "ID":
         E_old = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12.copy(), ck12.copy(), p)[0]
     Estored, Cstored, gammastored = 0, 0, 0
@@ -173,6 +175,12 @@ def compute_energy(
                 and E_diff_id is not None
                 and abs(E_diff_id) < p.threshe
             )
+            if converged_orb:
+                # El residual debe corresponder a las ocupaciones actualizadas.
+                _, _, _, maxdiff = pynof.ENERGY1r(
+                    C, n, H, I, b_mnl, cj12.copy(), ck12.copy(), p
+                )
+                converged_orb = maxdiff < p.threshl
         else:
             converged_orb = success_orb or np.linalg.norm(grad_orb) < 1e-3
         if converged_orb and (success_occ or np.linalg.norm(grad_occ) < 1e-3):
@@ -190,7 +198,13 @@ def compute_energy(
                 print("Solution does not improve anymore")
                 if Estored < E:
                     E, C, gamma = Estored, Cstored, gammastored
+                converged = True
                 break
+
+    if not converged:
+        raise RuntimeError(
+            f"La optimización {p.orb_method} no convergió en {p.maxit} iteraciones externas"
+        )
 
     n, dR = pynof.ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method)
     cj12, ck12 = pynof.PNOFi_selector(n, p)

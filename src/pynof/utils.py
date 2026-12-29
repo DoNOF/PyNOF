@@ -440,6 +440,8 @@ def perturb_gradient(grad, tol):
 def n_to_gammas_trigonometric(n, no1, ndoc, ndns, ncwo):
     """Transform n to gammas in the trigonometric encoding"""
 
+    if ndoc > 0 and ncwo < 1:
+        raise ValueError("ncwo must be >= 1 when ndoc > 0")
     nv = ncwo * ndoc
     gamma = np.zeros(nv)
     for i in range(ndoc):
@@ -457,6 +459,8 @@ def n_to_gammas_trigonometric(n, no1, ndoc, ndns, ncwo):
 def n_to_gammas_softmax(n, no1, ndoc, ndns, ncwo):
     """Transform n to gammas in the softmax encoding"""
 
+    if ndoc > 0 and ncwo < 1:
+        raise ValueError("ncwo must be >= 1 when ndoc > 0")
     nv = ncwo * ndoc
     gamma = np.zeros(nv)
     for i in range(ndoc):
@@ -494,6 +498,8 @@ def compute_gammas_trigonometric(ndoc, ncwo):
     """Compute guess for occupation numbers according to
     the trigonometric encoding"""
 
+    if ndoc > 0 and ncwo < 1:
+        raise ValueError("ncwo must be >= 1 when ndoc > 0")
     nv = ncwo * ndoc
 
     gamma = np.zeros((nv))
@@ -512,6 +518,8 @@ def compute_gammas_softmax(ndoc, ncwo):
 
     # TODO: Add equations
 
+    if ndoc > 0 and ncwo < 1:
+        raise ValueError("ncwo must be >= 1 when ndoc > 0")
     nv = ncwo * ndoc
 
     gamma = np.zeros((nv))

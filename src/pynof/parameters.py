@@ -124,6 +124,15 @@ class param:
             self.nzerosr = 2
             self.nzerosm = abs(int(np.log10(self.threshl))) + 2
 
+    def validate_active_space(self):
+        if self.ndoc > 0 and self.ncwo < 1:
+            raise ValueError("ncwo must be >= 1 when ndoc > 0")
+        if not self.nbf5 <= self.noptorb <= self.nbf:
+            raise ValueError(
+                f"Invalid active space: expected nbf5 <= noptorb <= nbf, "
+                f"got {self.nbf5} <= {self.noptorb} <= {self.nbf}"
+            )
+
     def set_ncwo(self, ncwo):
         # if(self.ne==2):
         #    ncwo= -1
@@ -142,6 +151,7 @@ class param:
         self.no0 = self.nbf - self.nbf5
         self.nvar = int(self.nbf * (self.nbf - 1) / 2) - int(self.no0 * (self.no0 - 1) / 2)
         self.nv = self.ncwo * self.ndoc
+        self.validate_active_space()
 
     def remove_no1(self, gamma=None):
 

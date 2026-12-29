@@ -194,8 +194,18 @@ def test_orboptr_early_return_checks_previous_energy(monkeypatch):
     assert len(diagonalizations) == 1
     np.testing.assert_allclose(fmiug0, [1.0, 2.0], atol=0.0)
 
-    _, _, _, success, _, fmiug0 = pynof.orboptr(
+    _, C_legacy, _, success, _, fmiug0 = pynof.orboptr(
         C, n, None, None, None, cj12, ck12, 1, 0, np.zeros(2), p, False
+    )
+
+    assert success
+    assert C_legacy is C
+    assert len(diagonalizations) == 1
+    np.testing.assert_allclose(fmiug0, [0.0, 0.0], atol=0.0)
+
+    _, _, _, success, _, fmiug0 = pynof.orboptr(
+        C, n, None, None, None, cj12, ck12, 1, 0, np.zeros(2), p, False,
+        E_diff_prev=None,
     )
 
     assert not success
@@ -418,19 +428,113 @@ def test_early_converged_restart_serializes_empty_fmiug0(workdir):
     assert np.load(p.title + "_fmiug0.npy").size == 0
 
 
-def test_hfidr_guess_initializes_id_diagonal(workdir):
+def test_hfidr_guess_initializes_id_diagonal(workdir, monkeypatch):
     mol = make_h2()
     p = pynof.param(mol, "sto-3g")
     p.occ_method = "Softmax"
     p.orb_method = "ID"
-    p.maxit = 0
     p.title = "id_hfidr_guess"
+    expected = np.arange(1.0, p.noptorb + 1.0)
+    captured = []
 
-    *_, fmiug0 = pynof.compute_energy(
-        mol, p, guess="HFIDr", printmode=False
+    class StopCalculation(Exception):
+        pass
+
+    def fake_hfidr(Cguess, H, I, b_mnl, E_nuc, params, printmode):
+        return 0.0, Cguess, expected
+
+    def fake_orboptr(
+        C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, params,
+        printmode, E_diff_prev=None,
+    ):
+        captured.append(fmiug0)
+        raise StopCalculation
+
+    monkeypatch.setattr(pynof, "hfidr", fake_hfidr)
+    monkeypatch.setattr(pynof, "orboptr", fake_orboptr)
+
+    with pytest.raises(StopCalculation):
+        pynof.compute_energy(mol, p, guess="HFIDr", printmode=False)
+
+    assert len(captured) == 1
+    np.testing.assert_allclose(captured[0], expected, atol=0.0)
+
+
+def test_id_checks_residual_after_occupation_update(workdir, monkeypatch):
+    mol = make_h2()
+    p = pynof.param(mol, "sto-3g")
+    p.ipnof = 4
+    p.orb_method = "ID"
+    p.occ_method = "Trigonometric"
+    p.maxit = 5
+    p.title = "id_post_occ_residual"
+    C = np.eye(p.nbf)
+    n = np.array([0.8, 0.2])
+    residuals = iter([0.0, 1.0, 0.0, 0.0])
+    residual_calls = []
+    occ_calls = []
+
+    monkeypatch.setattr(
+        pynof,
+        "compute_integrals",
+        lambda *args: (np.eye(2), None, None, np.zeros((2, 2)), None, None, None),
     )
+    monkeypatch.setattr(pynof, "check_ortho", lambda C, S, p: C)
+    monkeypatch.setattr(pynof, "calcorbg", lambda *args: np.zeros(p.nvar))
+    monkeypatch.setattr(pynof, "computeJKH_MO", lambda *args: (None, None, None))
+    monkeypatch.setattr(pynof, "calcoccg", lambda *args: np.zeros(p.nv))
+    monkeypatch.setattr(pynof, "fchk", lambda *args: None)
 
-    assert fmiug0 is not None
-    assert fmiug0.shape == (p.noptorb,)
-    assert np.all(np.isfinite(fmiug0))
-    np.testing.assert_allclose(pynof.read_fmiug0(p.title), fmiug0, atol=0.0)
+    def fake_energy(C, n, H, I, b_mnl, cj12, ck12, params):
+        residual = next(residuals)
+        residual_calls.append(residual)
+        return -1.0, np.zeros((params.nbf, params.nbf)), 0.0, residual
+
+    def fake_occoptr(gamma, C, H, I, b_mnl, params):
+        occ_calls.append(True)
+        cj12, ck12 = pynof.PNOFi_selector(n, params)
+        return -1.0, 0, True, gamma, n, cj12, ck12
+
+    def fake_orboptr(
+        C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, params,
+        printmode, E_diff_prev=None,
+    ):
+        return -1.0, C, 0, True, itlim, fmiug0
+
+    monkeypatch.setattr(pynof, "ENERGY1r", fake_energy)
+    monkeypatch.setattr(pynof, "occoptr", fake_occoptr)
+    monkeypatch.setattr(pynof, "orboptr", fake_orboptr)
+
+    pynof.compute_energy(mol, p, C=C, n=n, printmode=False)
+
+    assert len(occ_calls) == 4
+    assert residual_calls == [0.0, 1.0, 0.0, 0.0]
+
+
+def test_maxit_exhaustion_raises_without_saving_restart(workdir):
+    mol = make_h2()
+    p = pynof.param(mol, "sto-3g")
+    p.orb_method = "ID"
+    p.maxit = 0
+    p.title = "id_exhausted"
+
+    with pytest.raises(RuntimeError, match="no convergi"):
+        pynof.compute_energy(mol, p, guess="Core", printmode=False)
+
+    assert not (workdir / "id_exhausted_C.npy").exists()
+    assert not (workdir / "id_exhausted_n.npy").exists()
+    assert not (workdir / "id_exhausted_fmiug0.npy").exists()
+
+
+def test_read_all_without_fmiug0_returns_none(workdir):
+    title = "legacy_restart"
+    C = np.eye(2)
+    n = np.array([0.8, 0.2])
+    np.save(workdir / f"{title}_C.npy", C)
+    np.save(workdir / f"{title}_n.npy", n)
+
+    C1, n1, fmiug0 = pynof.read_all(title)
+
+    np.testing.assert_allclose(C1, C, atol=0.0)
+    np.testing.assert_allclose(n1, n, atol=0.0)
+    assert fmiug0 is None

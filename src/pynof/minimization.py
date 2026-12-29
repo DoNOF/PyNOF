@@ -4,6 +4,9 @@ from time import time
 import pynof
 
 
+_E_DIFF_UNSET = object()
+
+
 def hfidr(C, H, I, b_mnl, E_nuc, p, printmode):
 
     no1_ori = p.no1
@@ -83,7 +86,7 @@ def occoptr(gamma, C, H, I, b_mnl, p):
     nit = 0
     success = True
 
-    if p.ndoc > 0 and not p.freeze_occ:
+    if p.ndoc > 0 and p.nv > 0 and not p.freeze_occ:
         res = minimize(
             pynof.calcocce, gamma, args=(J_MO, K_MO, H_core, p), jac=pynof.calcoccg, method=p.occupation_optimizer
         )
@@ -98,18 +101,21 @@ def occoptr(gamma, C, H, I, b_mnl, p):
     return E, nit, success, gamma, n, cj12, ck12
 
 
-def orboptr(C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, p, printmode, E_diff_prev=None):
+def orboptr(C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, p, printmode, E_diff_prev=_E_DIFF_UNSET):
 
     i_int = 0
     success_orb = False
 
     E, elag, sumdiff, maxdiff = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12, ck12, p)
 
-    # None solo permite la comprobacion inicial; despues se exige una variacion medida.
-    if maxdiff < p.threshl and (
-        (i_ext == 0 and E_diff_prev is None)
-        or (E_diff_prev is not None and abs(E_diff_prev) < p.threshe)
-    ):
+    # La omisión conserva la API previa; None explícito solo permite el inicio.
+    if E_diff_prev is _E_DIFF_UNSET:
+        energy_converged = True
+    elif E_diff_prev is None:
+        energy_converged = i_ext == 0
+    else:
+        energy_converged = abs(E_diff_prev) < p.threshe
+    if maxdiff < p.threshl and energy_converged:
         success_orb = True
         return E, C, i_int, success_orb, itlim, fmiug0
 

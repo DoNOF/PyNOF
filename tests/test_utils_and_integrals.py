@@ -13,7 +13,7 @@ from conftest import finite_diff_gradient, make_c_triplet, make_h2o, make_lih
 
 def test_param_invariants_and_set_ncwo():
     mol = make_h2o()
-    p = pynof.param(mol, "sto-3g")
+    p = pynof.param(mol, "cc-pvdz")
 
     assert p.nbf5 == p.no1 + p.ndoc * (1 + p.ncwo) + p.nsoc
     assert p.no0 == p.nbf - p.nbf5
@@ -29,11 +29,11 @@ def test_param_invariants_and_set_ncwo():
 
 def test_param_remove_no1_trigonometric():
     mol = make_h2o()
-    p = pynof.param(mol, "sto-3g")
+    p = pynof.param(mol, "cc-pvdz")
     p.no1 = 1
     p.ndoc = p.nbeta - p.no1
     p.ndns = p.ndoc + p.nsoc
-    p.set_ncwo(-1)
+    p.set_ncwo(1)
 
     gamma_0 = pynof.compute_gammas_trigonometric(p.ndoc, p.ncwo)
     gamma_new = p.remove_no1(gamma_0)
@@ -41,6 +41,31 @@ def test_param_remove_no1_trigonometric():
     assert p.no1 == 0
     assert p.ndoc == p.nbeta
     assert gamma_new.size == gamma_0.size + 1
+    assert gamma_new.size == p.nv
+
+
+def test_invalid_active_space_is_rejected(workdir):
+    mol = make_h2o()
+    p = pynof.param(mol, "sto-3g")
+    with pytest.raises(ValueError, match="ncwo"):
+        pynof.compute_energy(mol, p, printmode=False)
+
+    p = pynof.param(mol, "sto-3g")
+    with pytest.raises(ValueError, match="ncwo"):
+        p.set_ncwo(-1)
+
+    p = pynof.param(mol, "sto-3g")
+    with pytest.raises(ValueError, match="Invalid active space"):
+        p.set_ncwo(1)
+
+    with pytest.raises(ValueError, match="ncwo"):
+        pynof.compute_gammas_trigonometric(4, 0)
+    with pytest.raises(ValueError, match="ncwo"):
+        pynof.compute_gammas_softmax(4, 0)
+    with pytest.raises(ValueError, match="ncwo"):
+        pynof.ocupacion_trigonometric(np.array([]), 0, 4, 4, 0, 4, 4, 0)
+    with pytest.raises(ValueError, match="ncwo"):
+        pynof.ocupacion_softmax(np.array([]), 0, 4, 4, 0, 4, 4, 0)
 
 
 # ---------------------------------------------------------------------------
