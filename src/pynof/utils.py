@@ -259,7 +259,7 @@ def fmiug_scaling(fmiug0, elag, i_ext, nzeros, nbf, noptorb, scaling=True):
 
     # scaling
     fmiug = np.zeros((nbf, nbf))
-    if i_ext == 0 and fmiug0 is None:
+    if fmiug0 is None:
         fmiug[:noptorb, :noptorb] = (elag[:noptorb, :noptorb] + elag[:noptorb, :noptorb].T) / 2
 
     else:

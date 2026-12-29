@@ -98,7 +98,9 @@ def compute_energy(
     iloop = 0
     itlim = 0
     E, E_old, E_diff = 9999, 9999, 9999
-    E_diff_id = 0.0
+    E_diff_id = None
+    if p.orb_method == "ID":
+        E_old = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12.copy(), ck12.copy(), p)[0]
     Estored, Cstored, gammastored = 0, 0, 0
     last_iter = 0
 
@@ -141,8 +143,8 @@ def compute_energy(
         E = E_occ if p.orb_method == "ID" and p.ndoc > 0 and not p.freeze_occ else E_orb
         E_diff = E - E_old
         E_old = E
-        # Conserva la ultima variacion con paso orbital para la salida anticipada.
-        if p.orb_method == "ID" and not success_orb:
+        # Variacion externa medida; None solo antes de la primera iteracion.
+        if p.orb_method == "ID":
             E_diff_id = E_diff
 
         y = np.zeros((p.nvar))
@@ -165,7 +167,12 @@ def compute_energy(
         )
 
         if p.orb_method == "ID":
-            converged_orb = i_ext > 0 and success_orb and abs(E_diff_id) < p.threshe
+            converged_orb = (
+                i_ext > 0
+                and success_orb
+                and E_diff_id is not None
+                and abs(E_diff_id) < p.threshe
+            )
         else:
             converged_orb = success_orb or np.linalg.norm(grad_orb) < 1e-3
         if converged_orb and (success_occ or np.linalg.norm(grad_occ) < 1e-3):

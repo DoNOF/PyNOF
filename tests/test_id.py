@@ -195,13 +195,110 @@ def test_orboptr_early_return_checks_previous_energy(monkeypatch):
     np.testing.assert_allclose(fmiug0, [1.0, 2.0], atol=0.0)
 
     _, _, _, success, _, fmiug0 = pynof.orboptr(
+        C, n, None, None, None, cj12, ck12, 1, 0, np.zeros(2), p, False
+    )
+
+    assert not success
+    assert len(diagonalizations) == 2
+    np.testing.assert_allclose(fmiug0, [1.0, 2.0], atol=0.0)
+
+    _, _, _, success, _, fmiug0 = pynof.orboptr(
         C, n, None, None, None, cj12, ck12, 1, 0, np.zeros(2), p, False,
         E_diff_prev=1e-5,
     )
 
     assert success
-    assert len(diagonalizations) == 1
+    assert len(diagonalizations) == 2
     np.testing.assert_allclose(fmiug0, [0.0, 0.0], atol=0.0)
+
+
+def test_id_waits_for_measured_external_energy_change(workdir, monkeypatch):
+    mol = make_h2()
+    p = pynof.param(mol, "sto-3g")
+    p.ipnof = 4
+    p.orb_method = "ID"
+    p.occ_method = "Trigonometric"
+    p.maxit = 5
+    p.title = "id_measured_energy"
+    C = np.eye(p.nbf)
+    n = np.array([0.8, 0.2])
+    state = {"energy": -1.0}
+    energies = iter([-1.0, -1.0, -2.0, -2.0, -2.0, -2.0])
+    occ_energies = []
+    history = []
+
+    monkeypatch.setattr(
+        pynof,
+        "compute_integrals",
+        lambda *args: (np.eye(2), None, None, np.zeros((2, 2)), None, None, None),
+    )
+    monkeypatch.setattr(pynof, "check_ortho", lambda C, S, p: C)
+    monkeypatch.setattr(pynof, "calcorbg", lambda *args: np.zeros(p.nvar))
+    monkeypatch.setattr(pynof, "computeJKH_MO", lambda *args: (None, None, None))
+    monkeypatch.setattr(pynof, "calcoccg", lambda *args: np.zeros(p.nv))
+    monkeypatch.setattr(pynof, "fchk", lambda *args: None)
+
+    def fake_energy(C, n, H, I, b_mnl, cj12, ck12, params):
+        return state["energy"], np.zeros((params.nbf, params.nbf)), 0.0, 0.0
+
+    def fake_occoptr(gamma, C, H, I, b_mnl, params):
+        energy = next(energies)
+        state["energy"] = energy
+        occ_energies.append(energy)
+        cj12, ck12 = pynof.PNOFi_selector(n, params)
+        return energy, 0, True, gamma, n, cj12, ck12
+
+    def fake_orboptr(
+        C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, params,
+        printmode, E_diff_prev=None,
+    ):
+        history.append(E_diff_prev)
+        success = (
+            (i_ext == 0 and E_diff_prev is None)
+            or (E_diff_prev is not None and abs(E_diff_prev) < params.threshe)
+        )
+        return state["energy"], C, 0, success, itlim, fmiug0
+
+    monkeypatch.setattr(pynof, "ENERGY1r", fake_energy)
+    monkeypatch.setattr(pynof, "occoptr", fake_occoptr)
+    monkeypatch.setattr(pynof, "orboptr", fake_orboptr)
+
+    E, _, _, _ = pynof.compute_energy(mol, p, C=C, n=n, printmode=False)
+
+    assert occ_energies == [-1.0, -1.0, -2.0, -2.0, -2.0]
+    assert history == [None, 0.0, -1.0, 0.0]
+    assert E == pytest.approx(mol.nuclear_repulsion_energy() - 2.0)
+
+
+def test_orboptr_initializes_missing_fmiug0_after_early_exit(workdir, monkeypatch):
+    mol = make_h2()
+    p = pynof.param(mol, "sto-3g")
+    p.scaling = False
+    p.diis = False
+    C = np.eye(p.nbf)
+    n, cj12, ck12 = _trigonometric_state(p)
+    residuals = iter([0.0, 1.0, 1.0])
+
+    def fake_energy(C, n, H, I, b_mnl, cj12, ck12, params):
+        return 0.0, np.eye(params.nbf), 0.0, next(residuals)
+
+    monkeypatch.setattr(pynof, "ENERGY1r", fake_energy)
+
+    _, _, _, success, _, fmiug0 = pynof.orboptr(
+        C, n, None, None, None, cj12, ck12, 0, 0, None, p, False
+    )
+    assert success
+    assert fmiug0 is None
+
+    _, _, _, success, _, fmiug0 = pynof.orboptr(
+        C, n, None, None, None, cj12, ck12, 1, 0, fmiug0, p, False,
+        E_diff_prev=0.0,
+    )
+
+    assert not success
+    assert fmiug0 is not None
+    assert fmiug0.shape == (p.noptorb,)
+    assert np.all(np.isfinite(fmiug0))
 
 
 def test_softmax_order_returns_consistent_permutation():

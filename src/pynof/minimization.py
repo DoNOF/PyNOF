@@ -105,8 +105,10 @@ def orboptr(C, n, H, I, b_mnl, cj12, ck12, i_ext, itlim, fmiug0, p, printmode, E
 
     E, elag, sumdiff, maxdiff = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12, ck12, p)
 
+    # None solo permite la comprobacion inicial; despues se exige una variacion medida.
     if maxdiff < p.threshl and (
-        E_diff_prev is None or abs(E_diff_prev) < p.threshe
+        (i_ext == 0 and E_diff_prev is None)
+        or (E_diff_prev is not None and abs(E_diff_prev) < p.threshe)
     ):
         success_orb = True
         return E, C, i_int, success_orb, itlim, fmiug0
