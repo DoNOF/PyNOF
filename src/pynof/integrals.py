@@ -86,6 +86,7 @@ def compute_geom_gradients(wfn, mol, n, C, cj12, ck12, elag, p):
     mints = psi4.core.MintsHelper(wfn.basisset())
 
     RDM1 = 2 * np.einsum("p,mp,np->mn", n, C[:, : p.nbf5], C[:, : p.nbf5], optimize=True)
+    n_diagonal = pynof.diagonal_coulomb_weights(n, p)
     lag = 2 * np.einsum("mq,qp,np->mn", C, elag, C, optimize=True)
 
     grad = np.zeros((p.natoms, 3))
@@ -118,7 +119,7 @@ def compute_geom_gradients(wfn, mol, n, C, cj12, ck12, elag, p):
         )
         RDM2 += np.einsum(
             "p,mp,np,sp,lp->mnsl",
-            n[: p.nbeta],
+            n_diagonal[: p.nbeta],
             C[:, : p.nbeta],
             C[:, : p.nbeta],
             C[:, : p.nbeta],
@@ -127,7 +128,7 @@ def compute_geom_gradients(wfn, mol, n, C, cj12, ck12, elag, p):
         )
         RDM2 += np.einsum(
             "p,mp,np,sp,lp->mnsl",
-            n[p.nalpha : p.nbf5],
+            n_diagonal[p.nalpha : p.nbf5],
             C[:, p.nalpha : p.nbf5],
             C[:, p.nalpha : p.nbf5],
             C[:, p.nalpha : p.nbf5],
@@ -171,11 +172,18 @@ def compute_geom_gradients(wfn, mol, n, C, cj12, ck12, elag, p):
         val1 += np.einsum("sq,lq,qQ->slQ", C[:, : p.nbf5], C[:, : p.nbf5], tmp2, optimize=True)
         val2 += np.einsum("qqQ,qR->QR", tmp1, tmp2, optimize=True)
 
-        tmp2 = np.einsum("p,ppQ->pQ", n[: p.nbeta], tmp1[: p.nbeta, : p.nbeta], optimize=True)
+        tmp2 = np.einsum(
+            "p,ppQ->pQ", n_diagonal[: p.nbeta], tmp1[: p.nbeta, : p.nbeta], optimize=True
+        )
         val1 += np.einsum("lp,sp,pQ->lsQ", C[:, : p.nbeta], C[:, : p.nbeta], tmp2, optimize=True)
         val2 += np.einsum("ppQ,pR->QR", tmp1[: p.nbeta, : p.nbeta], tmp2, optimize=True)
 
-        tmp2 = np.einsum("p,ppQ->pQ", n[p.nalpha : p.nbf5], tmp1[p.nalpha : p.nbf5, p.nalpha : p.nbf5], optimize=True)
+        tmp2 = np.einsum(
+            "p,ppQ->pQ",
+            n_diagonal[p.nalpha : p.nbf5],
+            tmp1[p.nalpha : p.nbf5, p.nalpha : p.nbf5],
+            optimize=True,
+        )
         val1 += np.einsum("lp,sp,pQ->lsQ", C[:, p.nalpha : p.nbf5], C[:, p.nalpha : p.nbf5], tmp2, optimize=True)
         val2 += np.einsum("ppQ,pR->QR", tmp1[p.nalpha : p.nbf5, p.nalpha : p.nbf5], tmp2, optimize=True)
 

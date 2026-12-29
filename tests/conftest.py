@@ -38,6 +38,32 @@ def make_params(
     )
 
 
+def make_ebi_params(ipnof, no1=0, ndoc=2, nvirtual=3):
+    """Construye un espacio completo EBI con orbitales fuertes y virtuales diferenciados."""
+    nbeta = no1 + ndoc
+    nalpha = nbeta
+    nbf5 = no1 + ndoc + nvirtual
+    nv = ndoc + nvirtual
+    return SimpleNamespace(
+        ipnof=ipnof,
+        ista=0,
+        no1=no1,
+        ndoc=ndoc,
+        nsoc=0,
+        nbeta=nbeta,
+        nalpha=nalpha,
+        ndns=ndoc,
+        ncwo=0,
+        nbf=nbf5,
+        nbf5=nbf5,
+        no0=0,
+        nv=nv,
+        nvar=nbf5 * (nbf5 - 1) // 2,
+        ne=2 * nbeta,
+        occ_method="EBI",
+    )
+
+
 def random_mo_integrals(nbf5, seed=7):
     """Genera integrales J_MO, K_MO simetricas y H_core aleatorias para pruebas unitarias."""
     rng = np.random.default_rng(seed)

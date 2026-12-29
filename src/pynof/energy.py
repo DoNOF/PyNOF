@@ -6,27 +6,19 @@ import psi4
 
 
 def _configure_ebi(p):
-    """Configure the full-space, independent-occupation PNOF4 EBI method."""
-    if p.ipnof != 4:
-        raise ValueError("EBI is only implemented for PNOF4")
+    """Configure full-space EBI for closed-shell PNOF0, PNOF1, PNOF2, PNOF3 and PNOF4."""
+    if p.ipnof not in (0, 1, 2, 3, 4):
+        raise ValueError("EBI is only implemented for PNOF0, PNOF1, PNOF2, PNOF3 and PNOF4")
     if p.nsoc != 0:
-        raise ValueError("EBI currently supports only closed-shell PNOF4")
+        raise ValueError("EBI currently supports only closed-shell calculations")
 
-    ndns = p.ndoc + p.nsoc
-    nv = p.nbf - p.no1 - p.nsoc
-    if (
-        p.no1 < 0
-        or p.ndoc < 0
-        or p.nsoc < 0
-        or p.no1 + p.ndoc != p.nbeta
-        or p.nbeta + p.nsoc != p.nalpha
-        or p.nalpha > p.nbf
-    ):
+    nv = p.nbf - p.no1
+    if p.no1 < 0 or p.no1 + p.ndoc != p.nbeta or p.nbeta != p.nalpha:
         raise ValueError("EBI requires consistent NO1, NDOC and NSOC subspaces")
     if not 0 < p.ndoc < nv:
         raise ValueError("EBI requires active strong and virtual orbitals")
 
-    p.ndns = ndns
+    p.ndns = p.ndoc
     p.nbf5 = p.nbf
     p.no0 = 0
     p.nv = nv
@@ -57,6 +49,11 @@ def compute_energy(
 ):
     """Compute Natural Orbital Functional single point energy"""
 
+    if p.ipnof not in (0, 1, 2, 3, 4, 5, 6, 7, 8):
+        raise ValueError(f"Unsupported PNOF{p.ipnof}")
+    if p.ipnof in (0, 1, 2, 3, 6) and p.nsoc != 0:
+        raise ValueError(f"PNOF{p.ipnof} currently supports only closed-shell calculations")
+
     if p.occ_method == "EBI":
         _configure_ebi(p)
         if guess == "HFIDr":
@@ -64,6 +61,12 @@ def compute_energy(
         if nofmp2 or mbpt or erpa or iter_erpa > 0:
             raise ValueError("EBI does not support pair-based post-processing")
     else:
+        if p.ipnof in (0, 1, 2, 3):
+            raise ValueError("PNOF0, PNOF1, PNOF2 and PNOF3 require occ_method='EBI'")
+        if p.occ_method not in ("Softmax", "Trigonometric"):
+            raise ValueError(f"Unknown occupation method: {p.occ_method}")
+        if p.ipnof == 6 and (nofmp2 or mbpt or erpa or iter_erpa > 0):
+            raise ValueError("PNOF6 does not support pair-based post-processing")
         p.validate_active_space()
     if p.orb_method == "ID" or guess == "HFIDr":
         fmiug0 = pynof.validate_fmiug0(fmiug0, p.nbf)
@@ -125,7 +128,13 @@ def compute_energy(
         if p.occ_method == "Softmax":
             gamma = pynof.n_to_gammas_softmax(n, p.no1, p.ndoc, p.ndns, p.ncwo)
         if p.occ_method == "EBI":
-            gamma = pynof.n_to_gammas_ebi(n, p.no1, p.ndoc, p.ndns)
+            gamma = pynof.n_to_gammas_ebi(
+                n,
+                p.no1,
+                p.ndoc,
+                p.ndns,
+                enforce_strong_virtual=p.ipnof in (0, 1, 2, 3),
+            )
 
     elag = np.zeros((p.nbf, p.nbf))
 
@@ -241,7 +250,9 @@ def compute_energy(
             f"La optimización {p.orb_method} no convergió en {p.maxit} iteraciones externas"
         )
 
-    n, dR = pynof.ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method)
+    n, dR = pynof.ocupacion(
+        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method, p.ipnof
+    )
     cj12, ck12 = pynof.PNOFi_selector(n, p)
     E, elag, sumdiff, maxdiff = pynof.ENERGY1r(C, n, H, I, b_mnl, cj12, ck12, p)
     print("\nLagrage sumdiff {:3.1e} maxfdiff {:3.1e}".format(sumdiff, maxdiff))

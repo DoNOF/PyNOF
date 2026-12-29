@@ -105,45 +105,23 @@ def CJCKD4(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
     return cj12, ck12
 
 
-# @njit(parallel=True, cache=True)
+def _outer_derivative(a, b, da, db):
+    """Derivative of outer(a, b), with the variable axis last."""
+    return da[:, None, :] * b[None, :, None] + a[:, None, None] * db[None, :, :]
+
+
 def der_CJCKD4(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncwo):
-    """PNOF4 coefficients DC^J and DC^K that multiply J and K integrals
+    """Return half derivatives for contraction with symmetric J/K in calcoccg.
 
-    dE/dgamma_g = 2\sum_p dn_p/dgamma_g H_p 
-                  +\sum_{pq} dC^J_{pq}/dgamma_g J_{qp}
-                  -\sum_{pq} dC^K_{pq}/dgamma_g K_{qp}
-
-    T = (1-S_F)/S_F
-    R_pq = h_p n_q/S_F; p \in occ, q \in vir
-
-    dS_F/dx_g = - sum_p^F dn_p/dx_g
-    dT/dx_g = -(dS_F/dx_g)/S_F^2
-    dR_pq/dx_g = [(dh_p/dx_g n_q + h_p dn_q/dx_g) S_F - (h_p n_q) dS_F/dx_g ] / S_F^2
-
-    dDelta_{pq}/dx_g = \begin{cases}
-                 dh_p/dx_g h_q + h_p dh_q/dx_g                       & if p \in occ, q \in occ\\
-                 dT/dx_g h_p n_q + T dh_p/dx_g n_q + T h_p dn_q/dx_g & if p \in occ, q \in vir\\
-                 dT/dx_g n_p h_q + T dn_p/dx_g h_q + T n_p dh_q/dx_g & if p \in vir, q \in occ\\
-                 dn_p/dx_g n_q + n_p dn_q/dx_g                       & if p \in vir, q \in vir\\
-               \end{cases}
-
-    dPi_{pq}/dx_g = \begin{cases}
-      -1/2*(1/\sqrt{h_p} dh_p/dx_g \sqrt{h_q} + \sqrt{h_p} 1/\sqrt{h_q} dh_q/dx_g )  & if p \in occ, q \in occ\\
-      -((1/2\sqrt{R_pq}) dR_pq/dx_g \sqrt{n_p - n_q + R_pq} + \sqrt{R_pq}(dn_p/dx_g - dn_q/dx_g + dR_pq/dx_g)/(2\sqrt{n_q-n_p+R_pq})) & if p \in occ, q \in vir\\
-      -((1/2\sqrt{R_qp}) dR_qp/dx_g \sqrt{n_q - n_p + R_pq} + \sqrt{R_qp}(dn_q/dx_g - dn_p/dx_g + dR_qp/dx_g)/(2\sqrt{n_p-n_q+R_qp})) & if p \in vir, q \in occ\\
-      1/2*(1/\sqrt{n_p} dn_p/dx_g \sqrt{n_q} + \sqrt{n_p} 1/\sqrt{n_q} dn_q/dx_g )  & if p \in vir, q \in vir\\
-      \end{cases}
-
+    calcoccg applies the remaining factor of two. In the low-S_F branch only
+    one orientation is stored; symmetric contraction supplies the transpose.
     """
-
-    nbf5 = np.shape(n)[0]
-
-    h = 1 - n
+    h = 1.0 - n
     dh_dgamma = -dn_dgamma
     occ = slice(no1, nbeta)
     vir = slice(nbeta, nbf5)
-
     S_F_raw = np.sum(h[occ])
+
     if S_F_raw > 1.0:
         _, _, F1, F2, G, FI, SUMF = _CJCKD4_sf_greater_than_one(n, no1, nbeta)
         RHc = 0.5
@@ -171,41 +149,32 @@ def der_CJCKD4(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncw
             D_SUMF.fill(0.0)
 
         D_Delta = np.zeros((nbf5, nbf5, nv))
-        D_Pi = np.zeros((nbf5, nbf5, nv))
-        D_nn = np.zeros((nbf5, nbf5, nv))
-        for k in range(nv):
-            D_Delta[occ, occ, k] = np.outer(D_G[occ, k], G[occ]) + np.outer(
-                G[occ], D_G[occ, k]
-            )
-            cross = (
-                np.outer(D_FI[occ, k], FI[vir]) + np.outer(FI[occ], D_FI[vir, k])
-            ) / SUMF
-            cross -= np.outer(FI[occ], FI[vir]) * D_SUMF[k] / SUMF**2
-            D_Delta[occ, vir, k] = cross
-            D_Delta[vir, occ, k] = cross.T
-            D_Delta[vir, vir, k] = np.outer(D_G[vir, k], G[vir]) + np.outer(
-                G[vir], D_G[vir, k]
-            )
+        D_Delta[occ, occ] = _outer_derivative(G[occ], G[occ], D_G[occ], D_G[occ])
+        cross = _outer_derivative(FI[occ], FI[vir], D_FI[occ], D_FI[vir]) / SUMF
+        cross -= (
+            np.outer(FI[occ], FI[vir])[:, :, None]
+            * D_SUMF[None, None, :]
+            / SUMF**2
+        )
+        D_Delta[occ, vir] = cross
+        D_Delta[vir, occ] = np.swapaxes(cross, 0, 1)
+        D_Delta[vir, vir] = _outer_derivative(G[vir], G[vir], D_G[vir], D_G[vir])
 
-            D_F1 = (
-                np.outer(dn_dgamma[:, k], h)
-                + np.outer(n, dh_dgamma[:, k])
-                + D_Delta[:, :, k]
-            )
-            D_F2 = (
-                np.outer(dh_dgamma[:, k], n)
-                + np.outer(h, dn_dgamma[:, k])
-                + D_Delta[:, :, k]
-            )
-            D_CK = 0.5 * np.sqrt(F1 * F2) * (
-                np.divide(D_F1, F1, out=np.zeros_like(F1), where=np.abs(F1) > 0.0)
-                + np.divide(D_F2, F2, out=np.zeros_like(F2), where=np.abs(F2) > 0.0)
-            )
-            D_CK[vir, vir] *= -1.0
-            D_Pi[:, :, k] = -D_CK
-            D_nn[:, :, k] = np.outer(dn_dgamma[:, k], n) + np.outer(n, dn_dgamma[:, k])
+        D_F1 = _outer_derivative(n, h, dn_dgamma, dh_dgamma) + D_Delta
+        D_F2 = _outer_derivative(h, n, dh_dgamma, dn_dgamma) + D_Delta
+        f1 = F1[:, :, None]
+        f2 = F2[:, :, None]
+        D_F1_scaled = np.divide(
+            D_F1, f1, out=np.zeros_like(D_F1), where=np.abs(f1) > 0.0
+        )
+        D_F2_scaled = np.divide(
+            D_F2, f2, out=np.zeros_like(D_F2), where=np.abs(f2) > 0.0
+        )
+        D_CK = 0.5 * np.sqrt(F1 * F2)[:, :, None] * (D_F1_scaled + D_F2_scaled)
+        D_CK[vir, vir] *= -1.0
+        D_Pi = -D_CK
 
-        # calcoccg multiplica por dos: aqui se almacena la mitad de la derivada completa.
+        D_nn = _outer_derivative(n, n, dn_dgamma, dn_dgamma)
         Dcj12r = D_nn - D_Delta
         Dck12r = 0.5 * (D_nn - D_Delta - D_Pi)
         return Dcj12r, Dck12r
@@ -261,6 +230,381 @@ def der_CJCKD4(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncw
         Dck12r[:, :, k] = np.outer(dn_dgamma[:, k], n) - D_Delta[:, :, k] - D_Pi[:, :, k]
 
     return Dcj12r, Dck12r
+
+
+def _is_two_electron_closed_shell(nbeta, nalpha):
+    return nbeta == 1 and nalpha == 1
+
+
+def diagonal_coulomb_weights(n, p):
+    """Occupation weights of the diagonal J_pp=K_pp energy contribution."""
+    two_electrons = _is_two_electron_closed_shell(p.nbeta, p.nalpha)
+    if p.ipnof in (0, 1) and not two_electrons:
+        return n**2
+    return n
+
+
+def _sqrt_and_derivative(x, dx=None):
+    root = np.sqrt(np.maximum(x, 0.0))
+    if dx is None:
+        return root
+    droot = np.zeros_like(dx)
+    np.divide(dx, 2.0 * root[:, None], out=droot, where=root[:, None] > 0.0)
+    return root, droot
+
+
+def _lambda0(n, nbeta, dn_dgamma=None):
+    """Basic off-diagonal exchange matrix shared by PNOF0, PNOF1, PNOF2 and PNOF3."""
+    if dn_dgamma is None:
+        root = _sqrt_and_derivative(n)
+    else:
+        root, droot = _sqrt_and_derivative(n, dn_dgamma)
+    sign = np.ones((n.size, n.size))
+    sign[nbeta:, nbeta:] = -1.0
+    value = sign * np.outer(root, root)
+    if dn_dgamma is None:
+        return value
+    derivative = sign[:, :, None] * _outer_derivative(root, root, droot, droot)
+    return value, derivative
+
+
+def _exact_two_electron_coefficients(n, nbeta, dn_dgamma=None):
+    """Exact closed-shell two-electron limit of PNOF0, PNOF1, PNOF2 and PNOF3."""
+    cj12 = np.zeros((n.size, n.size))
+    if dn_dgamma is None:
+        ck12 = _lambda0(n, nbeta)
+        return cj12, ck12
+    ck12, Dck12 = _lambda0(n, nbeta, dn_dgamma)
+    Dcj12 = np.zeros_like(Dck12)
+    return cj12, ck12, Dcj12, Dck12
+
+
+def _pnof_delta(n, nbeta, dn_dgamma=None):
+    """Delta shared by PNOF2 and PNOF3, with its full symmetric derivative."""
+    h = 1.0 - n
+    strong = slice(0, nbeta)
+    weak = slice(nbeta, None)
+    S_raw = np.sum(h[strong])
+    if S_raw > 1.0 + 1e-12:
+        raise ValueError("PNOF2 and PNOF3 require S <= 1")
+    S = min(S_raw, 1.0)
+    F = 0.0 if S <= 1e-20 else 1.0 / S - 1.0
+
+    Delta = np.zeros((n.size, n.size))
+    Delta[strong, strong] = np.outer(h[strong], h[strong])
+    Delta[weak, weak] = np.outer(n[weak], n[weak])
+    cross = F * np.outer(h[strong], n[weak])
+    Delta[strong, weak] = cross
+    Delta[weak, strong] = cross.T
+    if dn_dgamma is None:
+        return Delta
+
+    dh_dgamma = -dn_dgamma
+    D_S = np.sum(dh_dgamma[strong], axis=0)
+    D_F = np.zeros(dn_dgamma.shape[1])
+    if S_raw > 1e-20 and S_raw <= 1.0:
+        D_F = -D_S / S**2
+
+    D_Delta = np.zeros((n.size, n.size, dn_dgamma.shape[1]))
+    D_Delta[strong, strong] = _outer_derivative(
+        h[strong], h[strong], dh_dgamma[strong], dh_dgamma[strong]
+    )
+    D_Delta[weak, weak] = _outer_derivative(
+        n[weak], n[weak], dn_dgamma[weak], dn_dgamma[weak]
+    )
+    D_cross = F * _outer_derivative(
+        h[strong], n[weak], dh_dgamma[strong], dn_dgamma[weak]
+    )
+    D_cross += np.outer(h[strong], n[weak])[:, :, None] * D_F[None, None, :]
+    D_Delta[strong, weak] = D_cross
+    D_Delta[weak, strong] = np.swapaxes(D_cross, 0, 1)
+    return Delta, D_Delta
+
+
+def _pnof01_coefficients(n, nbeta, nalpha, include_holes, dn_dgamma=None):
+    if _is_two_electron_closed_shell(nbeta, nalpha):
+        return _exact_two_electron_coefficients(n, nbeta, dn_dgamma)
+
+    nn = np.outer(n, n)
+    cj12 = 2.0 * nn
+    if dn_dgamma is None:
+        ck12 = _lambda0(n, nbeta)
+    else:
+        ck12, Dck12 = _lambda0(n, nbeta, dn_dgamma)
+
+    strong = slice(0, nbeta)
+    if include_holes:
+        h = 1.0 - n
+        if dn_dgamma is None:
+            root_h = _sqrt_and_derivative(h)
+        else:
+            root_h, droot_h = _sqrt_and_derivative(h, -dn_dgamma)
+        ck12[strong, strong] += np.outer(root_h[strong], root_h[strong])
+
+    if dn_dgamma is None:
+        return cj12, ck12
+
+    Dcj12 = 2.0 * _outer_derivative(n, n, dn_dgamma, dn_dgamma)
+    if include_holes:
+        Dck12[strong, strong] += _outer_derivative(
+            root_h[strong], root_h[strong], droot_h[strong], droot_h[strong]
+        )
+    return cj12, ck12, Dcj12, Dck12
+
+
+def CJCKD0(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
+    """PNOF0 coefficients from Eqs. (39)-(41) and (61) of IJQC 106, 1093."""
+    return _pnof01_coefficients(n, nbeta, nalpha, include_holes=False)
+
+
+def der_CJCKD0(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncwo):
+    _, _, Dcj12, Dck12 = _pnof01_coefficients(
+        n, nbeta, nalpha, include_holes=False, dn_dgamma=dn_dgamma
+    )
+    return 0.5 * Dcj12, 0.5 * Dck12
+
+
+def CJCKD1(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
+    """PNOF1 coefficients from Eqs. (22)-(23) of JCP 123, 214102."""
+    return _pnof01_coefficients(n, nbeta, nalpha, include_holes=True)
+
+
+def der_CJCKD1(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncwo):
+    _, _, Dcj12, Dck12 = _pnof01_coefficients(
+        n, nbeta, nalpha, include_holes=True, dn_dgamma=dn_dgamma
+    )
+    return 0.5 * Dcj12, 0.5 * Dck12
+
+
+def _pnof2_coefficients(n, nbeta, nalpha, dn_dgamma=None):
+    if _is_two_electron_closed_shell(nbeta, nalpha):
+        return _exact_two_electron_coefficients(n, nbeta, dn_dgamma)
+
+    if dn_dgamma is None:
+        Delta = _pnof_delta(n, nbeta)
+    else:
+        Delta, D_Delta = _pnof_delta(n, nbeta, dn_dgamma)
+    nn = np.outer(n, n)
+    cj12 = 2.0 * (nn - Delta)
+
+    strong = slice(0, nbeta)
+    weak = slice(nbeta, None)
+    h = 1.0 - n
+    if dn_dgamma is None:
+        root_n = _sqrt_and_derivative(n)
+        root_h = _sqrt_and_derivative(h)
+    else:
+        root_n, droot_n = _sqrt_and_derivative(n, dn_dgamma)
+        root_h, droot_h = _sqrt_and_derivative(h, -dn_dgamma)
+
+    ck12 = np.zeros((n.size, n.size))
+    ck12[strong, strong] = np.outer(root_n[strong], root_n[strong]) + np.outer(
+        root_h[strong], root_h[strong]
+    )
+    cross = np.outer(root_n[strong], root_n[weak]) - np.outer(
+        root_h[strong], root_n[weak]
+    )
+    ck12[strong, weak] = cross
+    ck12[weak, strong] = cross.T
+    if dn_dgamma is None:
+        return cj12, ck12
+
+    Dcj12 = 2.0 * (_outer_derivative(n, n, dn_dgamma, dn_dgamma) - D_Delta)
+    Dck12 = np.zeros_like(D_Delta)
+    Dck12[strong, strong] = _outer_derivative(
+        root_n[strong], root_n[strong], droot_n[strong], droot_n[strong]
+    ) + _outer_derivative(
+        root_h[strong], root_h[strong], droot_h[strong], droot_h[strong]
+    )
+    D_cross = _outer_derivative(
+        root_n[strong], root_n[weak], droot_n[strong], droot_n[weak]
+    ) - _outer_derivative(
+        root_h[strong], root_n[weak], droot_h[strong], droot_n[weak]
+    )
+    Dck12[strong, weak] = D_cross
+    Dck12[weak, strong] = np.swapaxes(D_cross, 0, 1)
+    return cj12, ck12, Dcj12, Dck12
+
+
+def CJCKD2(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
+    """PNOF2 coefficients from Eqs. (12)-(20) and (26) of JCP 126, 214103."""
+    return _pnof2_coefficients(n, nbeta, nalpha)
+
+
+def der_CJCKD2(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncwo):
+    _, _, Dcj12, Dck12 = _pnof2_coefficients(n, nbeta, nalpha, dn_dgamma)
+    return 0.5 * Dcj12, 0.5 * Dck12
+
+
+def _pnof3_coefficients(n, nbeta, nalpha, dn_dgamma=None):
+    if _is_two_electron_closed_shell(nbeta, nalpha):
+        return _exact_two_electron_coefficients(n, nbeta, dn_dgamma)
+
+    if dn_dgamma is None:
+        Delta = _pnof_delta(n, nbeta)
+        ck12 = _lambda0(n, nbeta)
+    else:
+        Delta, D_Delta = _pnof_delta(n, nbeta, dn_dgamma)
+        ck12, Dck12 = _lambda0(n, nbeta, dn_dgamma)
+    cj12 = 2.0 * np.outer(n, n) - Delta
+
+    strong = slice(0, nbeta)
+    weak = slice(nbeta, None)
+    h = 1.0 - n
+    if dn_dgamma is None:
+        root_h = _sqrt_and_derivative(h)
+        root_n = _sqrt_and_derivative(n)
+    else:
+        root_h, droot_h = _sqrt_and_derivative(h, -dn_dgamma)
+        root_n, droot_n = _sqrt_and_derivative(n, dn_dgamma)
+    cross = np.outer(root_h[strong], root_n[weak])
+    ck12[strong, weak] += cross
+    ck12[weak, strong] += cross.T
+    if dn_dgamma is None:
+        return cj12, ck12
+
+    Dcj12 = 2.0 * _outer_derivative(n, n, dn_dgamma, dn_dgamma) - D_Delta
+    D_cross = _outer_derivative(
+        root_h[strong], root_n[weak], droot_h[strong], droot_n[weak]
+    )
+    Dck12[strong, weak] += D_cross
+    Dck12[weak, strong] += np.swapaxes(D_cross, 0, 1)
+    return cj12, ck12, Dcj12, Dck12
+
+
+def CJCKD3(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
+    """PNOF3 coefficients; N>2 follows DoNOFsw CJCKD3."""
+    return _pnof3_coefficients(n, nbeta, nalpha)
+
+
+def der_CJCKD3(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncwo):
+    _, _, Dcj12, Dck12 = _pnof3_coefficients(n, nbeta, nalpha, dn_dgamma)
+    return 0.5 * Dcj12, 0.5 * Dck12
+
+
+def _pnof6_coefficients(n, nbeta, nalpha, dn_dgamma=None):
+    """PNOF6 alpha-beta coefficients and the conditional DoNOFsw AACOMP step."""
+    strong = slice(0, nbeta)
+    weak = slice(nbeta, None)
+    if np.any(n[strong] < 0.5 - 1e-12) or np.any(n[weak] > 0.5 + 1e-12):
+        raise ValueError("PNOF6 requires strong occupations >= 0.5 and weak occupations <= 0.5")
+    h = 1.0 - n
+    S = np.sum(h[strong])
+    exp_S = np.exp(-S)
+
+    G = np.empty_like(n)
+    G[strong] = h[strong] * exp_S
+    G[weak] = n[weak] * exp_S
+    sum_G = np.sum(G[weak])
+    Phi = n * h + G * (G - sum_G)
+    sum_Phi_raw = np.sum(Phi[weak])
+    sum_Phi = 1e-6 if sum_Phi_raw == 0.0 else sum_Phi_raw
+
+    Delta = np.zeros((n.size, n.size))
+    Delta[strong, strong] = np.outer(G[strong], G[strong])
+    Delta[weak, weak] = np.outer(G[weak], G[weak])
+    cross = np.outer(Phi[strong], Phi[weak]) / sum_Phi
+    Delta[strong, weak] = cross
+    Delta[weak, strong] = cross.T
+
+    cj12 = np.outer(n, n) - Delta
+    F1 = np.outer(n, h) + Delta
+    F2 = np.outer(h, n) + Delta
+    root_G = _sqrt_and_derivative(G)
+    ck12 = np.zeros((n.size, n.size))
+    ck12[strong, strong] = np.outer(root_G[strong], root_G[strong])
+    ck12[weak, weak] = -np.outer(root_G[weak], root_G[weak])
+    cross = np.sqrt(F1[strong, weak] * F2[strong, weak])
+    ck12[strong, weak] = cross
+    ck12[weak, strong] = cross.T
+
+    two_electrons = _is_two_electron_closed_shell(nbeta, nalpha)
+    if dn_dgamma is None:
+        if not two_electrons:
+            ck12 += cj12
+            cj12 *= 2.0
+        return cj12, ck12
+
+    dh_dgamma = -dn_dgamma
+    nv = dn_dgamma.shape[1]
+    D_S = np.sum(dh_dgamma[strong], axis=0)
+    D_exp_S = -exp_S * D_S
+    D_G = np.zeros((n.size, nv))
+    D_G[strong] = dh_dgamma[strong] * exp_S + h[strong, None] * D_exp_S
+    D_G[weak] = dn_dgamma[weak] * exp_S + n[weak, None] * D_exp_S
+    D_sum_G = np.sum(D_G[weak], axis=0)
+    D_Phi = (
+        (1.0 - 2.0 * n)[:, None] * dn_dgamma
+        + D_G * (G - sum_G)[:, None]
+        + G[:, None] * (D_G - D_sum_G[None, :])
+    )
+    D_sum_Phi = np.sum(D_Phi[weak], axis=0)
+    if sum_Phi_raw == 0.0:
+        D_sum_Phi.fill(0.0)
+
+    D_Delta = np.zeros((n.size, n.size, nv))
+    D_Delta[strong, strong] = _outer_derivative(
+        G[strong], G[strong], D_G[strong], D_G[strong]
+    )
+    D_Delta[weak, weak] = _outer_derivative(
+        G[weak], G[weak], D_G[weak], D_G[weak]
+    )
+    D_cross = _outer_derivative(
+        Phi[strong], Phi[weak], D_Phi[strong], D_Phi[weak]
+    ) / sum_Phi
+    D_cross -= (
+        np.outer(Phi[strong], Phi[weak])[:, :, None]
+        * D_sum_Phi[None, None, :]
+        / sum_Phi**2
+    )
+    D_Delta[strong, weak] = D_cross
+    D_Delta[weak, strong] = np.swapaxes(D_cross, 0, 1)
+    Dcj12 = _outer_derivative(n, n, dn_dgamma, dn_dgamma) - D_Delta
+
+    D_F1 = _outer_derivative(n, h, dn_dgamma, dh_dgamma) + D_Delta
+    D_F2 = _outer_derivative(h, n, dh_dgamma, dn_dgamma) + D_Delta
+    root_G, droot_G = _sqrt_and_derivative(G, D_G)
+    Dck12 = np.zeros((n.size, n.size, nv))
+    Dck12[strong, strong] = _outer_derivative(
+        root_G[strong], root_G[strong], droot_G[strong], droot_G[strong]
+    )
+    Dck12[weak, weak] = -_outer_derivative(
+        root_G[weak], root_G[weak], droot_G[weak], droot_G[weak]
+    )
+    f1 = F1[strong, weak][:, :, None]
+    f2 = F2[strong, weak][:, :, None]
+    D_f1 = np.divide(
+        D_F1[strong, weak],
+        f1,
+        out=np.zeros_like(D_F1[strong, weak]),
+        where=np.abs(f1) > 0.0,
+    )
+    D_f2 = np.divide(
+        D_F2[strong, weak],
+        f2,
+        out=np.zeros_like(D_f1),
+        where=np.abs(f2) > 0.0,
+    )
+    D_cross = 0.5 * ck12[strong, weak][:, :, None] * (D_f1 + D_f2)
+    Dck12[strong, weak] = D_cross
+    Dck12[weak, strong] = np.swapaxes(D_cross, 0, 1)
+
+    if not two_electrons:
+        ck12 += cj12
+        cj12 *= 2.0
+        Dck12 += Dcj12
+        Dcj12 *= 2.0
+    return cj12, ck12, Dcj12, Dck12
+
+
+def CJCKD6(n, no1, ndoc, nsoc, nbeta, nalpha, ndns, ncwo):
+    """PNOF6 coefficients from DoNOFsw CJCKD6 and AACOMP."""
+    return _pnof6_coefficients(n, nbeta, nalpha)
+
+
+def der_CJCKD6(n, ista, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncwo):
+    _, _, Dcj12, Dck12 = _pnof6_coefficients(n, nbeta, nalpha, dn_dgamma)
+    return 0.5 * Dcj12, 0.5 * Dck12
 
 
 # CJCKD5
@@ -638,6 +982,8 @@ def der_CJCKD8(n, dn_dgamma, no1, ndoc, nalpha, nbeta, nv, nbf5, ndns, ncwo, nso
 
 
 def compute_2RDM(pp, n):
+    if pp.ipnof not in (5, 7, 8):
+        raise ValueError("compute_2RDM is only implemented for PNOF5, PNOF7 and GNOF")
 
     norb = len(n)
     # PNOF5
@@ -767,41 +1113,49 @@ def compute_2RDM(pp, n):
 
 
 def PNOFi_selector(n, p):
-    if p.ipnof == 4:
-        cj12, ck12 = CJCKD4(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo)
-    if p.ipnof == 5:
-        cj12, ck12 = CJCKD5(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo)
     if p.ipnof == 7:
-        cj12, ck12 = CJCKD7(n, p.ista, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo)
-    if p.ipnof == 8:
-        cj12, ck12 = CJCKD8(n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo)
-
-    return cj12, ck12
+        return CJCKD7(n, p.ista, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo)
+    coefficient_functions = {
+        0: CJCKD0,
+        1: CJCKD1,
+        2: CJCKD2,
+        3: CJCKD3,
+        4: CJCKD4,
+        5: CJCKD5,
+        6: CJCKD6,
+        8: CJCKD8,
+    }
+    if p.ipnof not in coefficient_functions:
+        raise ValueError(f"Unsupported PNOF{p.ipnof}")
+    return coefficient_functions[p.ipnof](
+        n, p.no1, p.ndoc, p.nsoc, p.nbeta, p.nalpha, p.ndns, p.ncwo
+    )
 
 
 def der_PNOFi_selector(n, dn_dgamma, p):
-    if p.ipnof == 4:
-        Dcj12r, Dck12r = der_CJCKD4(
-            n, p.ista, dn_dgamma, p.no1, p.ndoc, p.nalpha, p.nbeta, p.nv, p.nbf5, p.ndns, p.ncwo
-        )
-    if p.ipnof == 5:
-        Dcj12r, Dck12r = der_CJCKD5(
-            n, p.ista, dn_dgamma, p.no1, p.ndoc, p.nalpha, p.nbeta, p.nv, p.nbf5, p.ndns, p.ncwo
-        )
-    if p.ipnof == 7:
-        Dcj12r, Dck12r = der_CJCKD7(
-            n, p.ista, dn_dgamma, p.no1, p.ndoc, p.nalpha, p.nbeta, p.nv, p.nbf5, p.ndns, p.ncwo
-        )
     if p.ipnof == 8:
-        Dcj12r, Dck12r = der_CJCKD8(
+        return der_CJCKD8(
             n, dn_dgamma, p.no1, p.ndoc, p.nalpha, p.nbeta, p.nv, p.nbf5, p.ndns, p.ncwo, p.nsoc
         )
-
-    return Dcj12r, Dck12r
+    derivative_functions = {
+        0: der_CJCKD0,
+        1: der_CJCKD1,
+        2: der_CJCKD2,
+        3: der_CJCKD3,
+        4: der_CJCKD4,
+        5: der_CJCKD5,
+        6: der_CJCKD6,
+        7: der_CJCKD7,
+    }
+    if p.ipnof not in derivative_functions:
+        raise ValueError(f"Unsupported PNOF{p.ipnof}")
+    return derivative_functions[p.ipnof](
+        n, p.ista, dn_dgamma, p.no1, p.ndoc, p.nalpha, p.nbeta, p.nv, p.nbf5, p.ndns, p.ncwo
+    )
 
 
 # @njit(cache=True)
-def ocupacion(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo, occ_method):
+def ocupacion(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo, occ_method, ipnof=None):
     """Code to get occupation numbers from parameters according to the choosen encoding"""
 
     if occ_method == "Trigonometric":
@@ -813,13 +1167,16 @@ def ocupacion(gamma, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo, occ_method):
         indices = pynof.ebi_variable_indices(no1, ndoc, ndns, nbf5)
         if gamma.size != indices.size or nv != indices.size:
             raise ValueError("EBI gamma and variable subspace sizes are inconsistent")
-        n_variable, dn_variable = ocupacion_ebi(gamma, ndoc)
+        bounded = ipnof in (0, 1, 2, 3)
+        n_variable, dn_variable = ocupacion_ebi(gamma, ndoc, enforce_strong_virtual=bounded)
         n = np.zeros(nbf5)
         dn_dgamma = np.zeros((nbf5, nv))
         n[:no1] = 1.0
         n[no1 + ndoc : no1 + ndns] = 0.5
         n[indices] = n_variable
         dn_dgamma[indices, :] = dn_variable
+    else:
+        raise ValueError(f"Unknown occupation method: {occ_method}")
     return n, dn_dgamma
 
 
@@ -928,46 +1285,52 @@ def ocupacion_softmax(x, no1, ndoc, nalpha, nv, nbf5, ndns, ncwo):
     return n, dn_dx
 
 
-def _ebi_occupations(x, mu):
-    return 0.5 * (1.0 + erf(x + mu))
+def _ebi_occupations(shifted):
+    """Occupations evaluated at the shifted variables x + mu."""
+    return 0.5 * (1.0 + erf(shifted))
 
 
 def _ebi_chemical_potential(x, N):
-    """Solve sum_p n_p(mu) = N with a checked, bracketed root."""
-    if not 0.0 <= N <= x.size:
-        raise ValueError("EBI electron target must be between zero and the variable count")
-    if N == 0.0 or N == x.size:
-        return None
+    """Solve sum_p n_p(mu) = N for an interior electron target."""
 
     def deviation(mu):
-        return np.sum(_ebi_occupations(x, mu)) - N
+        return np.sum(_ebi_occupations(x + mu)) - N
 
-    lower = -1.0 - np.max(np.abs(x))
-    upper = 1.0 + np.max(np.abs(x))
-    while deviation(lower) > 0.0 or deviation(upper) < 0.0:
+    bound = 1.0 + np.max(np.abs(x))
+    lower, upper = -bound, bound
+    f_lower, f_upper = deviation(lower), deviation(upper)
+    while f_lower > 0.0 or f_upper < 0.0:
         lower *= 2.0
         upper *= 2.0
         if max(abs(lower), abs(upper)) > 1e6:
             raise RuntimeError("Could not bracket the EBI chemical potential")
+        f_lower, f_upper = deviation(lower), deviation(upper)
+
     mu = brentq(deviation, lower, upper, xtol=1e-13, rtol=1e-14)
     if not np.isfinite(mu) or abs(deviation(mu)) > 1e-11 * max(1.0, N):
         raise RuntimeError("EBI chemical potential solve did not satisfy the sum rule")
     return mu
 
 
-def ocupacion_ebi(x, N):
-    """Map EBI variables to occupations and their exact constrained Jacobian."""
+def ocupacion_ebi(x, N, enforce_strong_virtual=False):
+    """Map EBI variables to occupations and their constrained Jacobian.
+
+    If requested, map the first N variables to [1/2, 1] and the rest to
+    [0, 1/2]. The chemical potential and the electron sum rule are unchanged.
+    """
     x = np.asarray(x, dtype=float)
     if x.ndim != 1 or x.size == 0 or not np.all(np.isfinite(x)):
         raise ValueError("EBI variables must be a finite, nonempty one-dimensional array")
+    if not 0.0 <= N <= x.size:
+        raise ValueError("EBI electron target must be between zero and the variable count")
+    if enforce_strong_virtual and N != int(N):
+        raise ValueError("Bounded EBI requires an integer number of strong orbitals")
+    if N == 0.0 or N == x.size:
+        return np.full(x.size, N / x.size), np.zeros((x.size, x.size))
 
     mu = _ebi_chemical_potential(x, N)
-    if mu is None:
-        n = np.full(x.size, N / x.size)
-        return n, np.zeros((x.size, x.size))
-
     shifted = x + mu
-    n = _ebi_occupations(x, mu)
+    n = _ebi_occupations(shifted)
     weights = np.exp(-(shifted**2)) / np.sqrt(np.pi)
     denominator = np.sum(weights)
     if not np.isfinite(denominator) or denominator == 0.0:
@@ -976,6 +1339,11 @@ def ocupacion_ebi(x, N):
     dmu_dx = -weights / denominator
     D_n_x = weights[:, None] * dmu_dx[None, :]
     D_n_x[np.diag_indices(x.size)] += weights
+    if enforce_strong_virtual:
+        strong = int(N)
+        n[:strong] = 0.5 * (1.0 + n[:strong])
+        n[strong:] *= 0.5
+        D_n_x *= 0.5
     return n, D_n_x
 
 
@@ -983,10 +1351,11 @@ def calce(n, cj12, ck12, J_MO, K_MO, H_core, p):
 
     E = 0
 
-    # 2H + J
+    # 2H + J; practical N>2 PNOF0/1 use n_p^2 K_pp on the diagonal.
+    n_diagonal = diagonal_coulomb_weights(n, p)
     E = E + 2 * np.einsum("i,i", n, H_core, optimize=True)
-    E = E + np.einsum("i,i", n[: p.nbeta], np.diagonal(J_MO)[: p.nbeta], optimize=True)
-    E = E + np.einsum("i,i", n[p.nalpha : p.nbf5], np.diagonal(J_MO)[p.nalpha : p.nbf5], optimize=True)
+    E = E + np.einsum("i,i", n_diagonal[: p.nbeta], np.diagonal(J_MO)[: p.nbeta], optimize=True)
+    E = E + np.einsum("i,i", n_diagonal[p.nalpha : p.nbf5], np.diagonal(J_MO)[p.nalpha : p.nbf5], optimize=True)
 
     # C^J JMO
     np.fill_diagonal(cj12, 0)  # Remove diag.
@@ -1001,7 +1370,7 @@ def calce(n, cj12, ck12, J_MO, K_MO, H_core, p):
 
 def calcocce(gamma, J_MO, K_MO, H_core, p):
 
-    n, dn_dgamma = ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method)
+    n, dn_dgamma = ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method, p.ipnof)
     cj12, ck12 = PNOFi_selector(n, p)
 
     E = calce(n, cj12, ck12, J_MO, K_MO, H_core, p)
@@ -1013,11 +1382,18 @@ def calcoccg(gamma, J_MO, K_MO, H_core, p):
 
     grad = np.zeros((p.nv))
 
-    n, dn_dgamma = ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method)
+    n, dn_dgamma = ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method, p.ipnof)
     Dcj12r, Dck12r = der_PNOFi_selector(n, dn_dgamma, p)
 
-    # dn_dgamma (2H+J)
-    grad += np.einsum("ik,i->k", dn_dgamma, 2 * H_core + np.diagonal(J_MO), optimize=True)
+    # dn_dgamma (2H+J), with d(n_p^2 K_pp)/dn_p=2 n_p K_pp for PNOF0/1.
+    two_electrons = _is_two_electron_closed_shell(p.nbeta, p.nalpha)
+    if p.ipnof in (0, 1) and not two_electrons:
+        grad += np.einsum("ik,i->k", dn_dgamma, 2 * H_core, optimize=True)
+        grad += np.einsum(
+            "ik,i->k", 2.0 * n[:, None] * dn_dgamma, np.diagonal(J_MO), optimize=True
+        )
+    else:
+        grad += np.einsum("ik,i->k", dn_dgamma, 2 * H_core + np.diagonal(J_MO), optimize=True)
 
     # 2 dCJ_dgamma J_MO
     diag = np.diag_indices(p.nbf5)

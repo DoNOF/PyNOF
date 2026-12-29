@@ -222,7 +222,7 @@ def test_h2o_ccpvdz_ebi_ri_adam_converges(workdir):
     assert p.nvar == p.nbf * (p.nbf - 1) // 2
 
 
-@pytest.mark.parametrize("ipnof", [5, 7, 8])
+@pytest.mark.parametrize("ipnof", [5, 6, 7, 8])
 def test_ebi_rejects_pair_based_functionals_before_integrals(workdir, monkeypatch, ipnof):
     mol = make_h2()
     p = pynof.param(mol, "sto-3g")
@@ -232,7 +232,7 @@ def test_ebi_rejects_pair_based_functionals_before_integrals(workdir, monkeypatc
         pynof, "compute_integrals", lambda *args: pytest.fail("integrals should not be computed")
     )
 
-    with pytest.raises(ValueError, match="only implemented for PNOF4"):
+    with pytest.raises(ValueError, match="EBI is only implemented"):
         pynof.compute_energy(mol, p, printmode=False)
 
 

@@ -26,6 +26,7 @@ def computeF_RC_CPU(J, K, n, H, cj12, ck12, p):
 
     # Matriz de Fock Generalizada
     F = np.zeros((p.nbf5, p.nbf, p.nbf))
+    n_diagonal = pynof.diagonal_coulomb_weights(n, p)
 
     ini = 0
     if p.no1 > 1:
@@ -36,10 +37,16 @@ def computeF_RC_CPU(J, K, n, H, cj12, ck12, p):
 
     # nJ
     F[ini : p.nbeta, :, :] += np.einsum(
-        "i,imn->imn", n[ini : p.nbeta], J[ini : p.nbeta, :, :], optimize=True
+        "i,imn->imn",
+        n_diagonal[ini : p.nbeta],
+        J[ini : p.nbeta, :, :],
+        optimize=True,
     )  # i = [ini,nbeta]
     F[p.nalpha : p.nbf5, :, :] += np.einsum(
-        "i,imn->imn", n[p.nalpha : p.nbf5], J[p.nalpha : p.nbf5, :, :], optimize=True
+        "i,imn->imn",
+        n_diagonal[p.nalpha : p.nbf5],
+        J[p.nalpha : p.nbf5, :, :],
+        optimize=True,
     )  # i = [nalpha,nbf5]
 
     # C^J J
@@ -59,6 +66,7 @@ def computeF_RC_GPU(J, K, n, H, cj12, ck12, p):
 
     # Matriz de Fock Generalizada
     F = cp.zeros((p.nbf5, p.nbf, p.nbf))
+    n_diagonal = pynof.diagonal_coulomb_weights(n, p)
 
     ini = 0
     if p.no1 > 1:
@@ -68,9 +76,14 @@ def computeF_RC_GPU(J, K, n, H, cj12, ck12, p):
     F += cp.einsum("i,mn->imn", n, H, optimize=True)  # i = [1,nbf5]
 
     # nJ
-    F[ini : p.nbeta, :, :] += cp.einsum("i,imn->imn", n[ini : p.nbeta], J[ini : p.nbeta, :, :], optimize=True)
+    F[ini : p.nbeta, :, :] += cp.einsum(
+        "i,imn->imn", n_diagonal[ini : p.nbeta], J[ini : p.nbeta, :, :], optimize=True
+    )
     F[p.nalpha : p.nbf5, :, :] += cp.einsum(
-        "i,imn->imn", n[p.nalpha : p.nbf5], J[p.nalpha : p.nbf5, :, :], optimize=True
+        "i,imn->imn",
+        n_diagonal[p.nalpha : p.nbf5],
+        J[p.nalpha : p.nbf5, :, :],
+        optimize=True,
     )
 
     # C^J J
@@ -104,10 +117,12 @@ def computeLagrange2(n, cj12, ck12, C, H, I, b_mnl, p):
 
     np.fill_diagonal(cj12, 0)  # Remove diag.
     np.fill_diagonal(ck12, 0)  # Remove diag.
+    n_diagonal = pynof.diagonal_coulomb_weights(n, p)
 
     if p.gpu:
         elag = cp.zeros((p.nbf, p.nbf))
         n = cp.array(n)
+        n_diagonal = cp.array(n_diagonal)
         cj12 = cp.array(cj12)
         ck12 = cp.array(ck12)
         if p.RI:
@@ -116,11 +131,15 @@ def computeLagrange2(n, cj12, ck12, C, H, I, b_mnl, p):
 
             # dJ_pp/dy_ab
             elag[:, : p.nbeta] += cp.einsum(
-                "b,abk,bbk->ab", n[: p.nbeta], b_MO[:, : p.nbeta, :], b_MO[: p.nbeta, : p.nbeta, :], optimize=True
+                "b,abk,bbk->ab",
+                n_diagonal[: p.nbeta],
+                b_MO[:, : p.nbeta, :],
+                b_MO[: p.nbeta, : p.nbeta, :],
+                optimize=True,
             )
             elag[:, p.nalpha : p.nbf5] += cp.einsum(
                 "b,abk,bbk->ab",
-                n[p.nalpha : p.nbf5],
+                n_diagonal[p.nalpha : p.nbf5],
                 b_MO[:, p.nalpha : p.nbf5, :],
                 b_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5, :],
                 optimize=True,
@@ -140,11 +159,14 @@ def computeLagrange2(n, cj12, ck12, C, H, I, b_mnl, p):
 
             # dJ_pp/dy_ab
             elag[:, : p.nbeta] += cp.einsum(
-                "b,abbb->ab", n[: p.nbeta], I_MO[:, : p.nbeta, : p.nbeta, : p.nbeta], optimize=True
+                "b,abbb->ab",
+                n_diagonal[: p.nbeta],
+                I_MO[:, : p.nbeta, : p.nbeta, : p.nbeta],
+                optimize=True,
             )
             elag[:, p.nalpha : p.nbf5] += cp.einsum(
                 "b,abbb->ab",
-                n[p.nalpha : p.nbf5],
+                n_diagonal[p.nalpha : p.nbf5],
                 I_MO[:, p.nalpha : p.nbf5, p.nalpha : p.nbf5, p.nalpha : p.nbf5],
                 optimize=True,
             )
@@ -168,11 +190,15 @@ def computeLagrange2(n, cj12, ck12, C, H, I, b_mnl, p):
 
             # dJ_pp/dy_ab
             elag[:, : p.nbeta] += np.einsum(
-                "b,abk,bbk->ab", n[: p.nbeta], b_MO[:, : p.nbeta, :], b_MO[: p.nbeta, : p.nbeta, :], optimize=True
+                "b,abk,bbk->ab",
+                n_diagonal[: p.nbeta],
+                b_MO[:, : p.nbeta, :],
+                b_MO[: p.nbeta, : p.nbeta, :],
+                optimize=True,
             )
             elag[:, p.nalpha : p.nbf5] += np.einsum(
                 "b,abk,bbk->ab",
-                n[p.nalpha : p.nbf5],
+                n_diagonal[p.nalpha : p.nbf5],
                 b_MO[:, p.nalpha : p.nbf5, :],
                 b_MO[p.nalpha : p.nbf5, p.nalpha : p.nbf5, :],
                 optimize=True,
@@ -192,11 +218,14 @@ def computeLagrange2(n, cj12, ck12, C, H, I, b_mnl, p):
 
             # dJ_pp/dy_ab
             elag[:, : p.nbeta] += np.einsum(
-                "b,abbb->ab", n[: p.nbeta], I_MO[:, : p.nbeta, : p.nbeta, : p.nbeta], optimize=True
+                "b,abbb->ab",
+                n_diagonal[: p.nbeta],
+                I_MO[:, : p.nbeta, : p.nbeta, : p.nbeta],
+                optimize=True,
             )
             elag[:, p.nalpha : p.nbf5] += np.einsum(
                 "b,abbb->ab",
-                n[p.nalpha : p.nbf5],
+                n_diagonal[p.nalpha : p.nbf5],
                 I_MO[:, p.nalpha : p.nbf5, p.nalpha : p.nbf5, p.nalpha : p.nbf5],
                 optimize=True,
             )
@@ -453,7 +482,7 @@ def ebi_variable_indices(no1, ndoc, ndns, nbf5):
     return np.concatenate((strong, virtual))
 
 
-def n_to_gammas_ebi(n, no1=0, ndoc=None, ndns=None):
+def n_to_gammas_ebi(n, no1=0, ndoc=None, ndns=None, enforce_strong_virtual=False):
     """Transform active occupations, keeping restart variables finite at endpoints."""
     n = np.asarray(n, dtype=float)
     if (
@@ -468,6 +497,16 @@ def n_to_gammas_ebi(n, no1=0, ndoc=None, ndns=None):
             raise ValueError("ndns is required when selecting EBI variable occupations")
         indices = ebi_variable_indices(no1, ndoc, ndns, n.size)
         n = n[indices]
+    if enforce_strong_virtual:
+        if ndoc is None:
+            raise ValueError("ndoc is required to invert bounded EBI occupations")
+        if np.any(n[:ndoc] < 0.5) or np.any(n[ndoc:] > 0.5):
+            raise ValueError(
+                "Bounded EBI requires strong occupations >= 0.5 and virtual occupations <= 0.5"
+            )
+        n = n.copy()
+        n[:ndoc] = 2.0 * n[:ndoc] - 1.0
+        n[ndoc:] *= 2.0
     eps = np.finfo(float).eps
     return sp.special.erfinv(2 * np.clip(n, eps, 1.0 - eps) - 1)
 

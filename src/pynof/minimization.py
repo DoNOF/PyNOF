@@ -95,7 +95,9 @@ def occoptr(gamma, C, H, I, b_mnl, p):
         nit = res.nit
         success = res.success
 
-    n, dR = pynof.ocupacion(gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method)
+    n, dR = pynof.ocupacion(
+        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method, p.ipnof
+    )
     cj12, ck12 = pynof.PNOFi_selector(n, p)
 
     return E, nit, success, gamma, n, cj12, ck12
@@ -176,7 +178,7 @@ def orbopt_rotations(gamma, C, H, I, b_mnl, p):
     y = np.zeros((p.nvar))
 
     n, dn_dgamma = pynof.ocupacion(
-        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method
+        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method, p.ipnof
     )
     cj12, ck12 = pynof.PNOFi_selector(n, p)
 
@@ -214,7 +216,7 @@ def orbopt_rotations(gamma, C, H, I, b_mnl, p):
 def orbopt_adam(gamma, C, H, I, b_mnl, p):
 
     n, dn_dgamma = pynof.ocupacion(
-        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method
+        gamma, p.no1, p.ndoc, p.nalpha, p.nv, p.nbf5, p.ndns, p.ncwo, p.occ_method, p.ipnof
     )
     cj12, ck12 = pynof.PNOFi_selector(n, p)
     y = np.zeros((p.nvar))
