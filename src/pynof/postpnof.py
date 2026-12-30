@@ -397,23 +397,25 @@ def ccsd_eq_pyscf(eig, pqrt, pqrt_at, nbeta, nalpha, nbf, mol=None, maxiter=200,
     PySCF resuelve las amplitudes con las ERIs atenuadas; la energía final se
     evalúa con las ERIs completas para evitar doble conteo. La transformación
     identidad permite empaquetar directamente el tensor canonical y las
-    ocupaciones binarias son formales para el kernel de amplitudes.
+    ocupaciones binarias son formales para el kernel de amplitudes. Para
+    multipletes se usan ``nalpha`` orbitales espaciales doblemente ocupados
+    solo como convención del kernel restringido; los pesos de ocupación se
+    aplican al evaluarla.
     """
-    if nbeta != nalpha:
-        raise NotImplementedError("PySCF CCSD backend currently supports closed-shell NOF-MBPT only")
     if nalpha == 0 or nalpha == nbf:
         return 0.0
     if mol is None:
         raise ValueError("A PySCF molecule is required by the CCSD backend")
 
-    from pyscf import cc, scf
+    from pyscf import cc
+    from pyscf.scf import rhf
     from pyscf.cc import addons
     from pyscf.cc import ccsd as ccsd_module
 
     native_mol = pynof.as_pyscf_mol(mol)
     C_ao = np.eye(nbf)
     mo_occ = np.r_[np.full(nalpha, 2.0), np.zeros(nbf - nalpha)]
-    mf = scf.RHF(native_mol)
+    mf = rhf.RHF(native_mol)
     mf.mo_coeff = C_ao
     mf.mo_occ = mo_occ
     mf.mo_energy = eig
@@ -423,6 +425,23 @@ def ccsd_eq_pyscf(eig, pqrt, pqrt_at, nbeta, nalpha, nbf, mol=None, maxiter=200,
     mycc.incore_complete = True
     mycc.verbose = 0
     mycc.e_hf = 0.0
+    pqrt_cc = np.einsum("pqsr->sqpr", pqrt, optimize=True)
+    if nbeta != nalpha:
+        # El kernel manual no usa DIIS y converge la energía ponderada NOF-c.
+        mycc.diis = False
+
+        def nof_energy(t1, t2, _):
+            return ccsd_energy(
+                addons.spatial2spin(t1),
+                addons.spatial2spin(t2),
+                pqrt_cc,
+                nbeta,
+                nalpha,
+                nbf,
+            )
+
+        mycc.energy = nof_energy
+
     eris = mycc.ao2mo(C_ao)
     eris.fock = np.diag(eig)
     eris.mo_energy = eig
@@ -442,19 +461,18 @@ def ccsd_eq_pyscf(eig, pqrt, pqrt_at, nbeta, nalpha, nbf, mol=None, maxiter=200,
 
     ts = addons.spatial2spin(t1)
     td = addons.spatial2spin(t2)
-    pqrt_cc = np.einsum("pqsr->sqpr", pqrt, optimize=True)
     return ccsd_energy(ts, td, pqrt_cc, nbeta, nalpha, nbf)
 
 
 def ccsd_eq_nof(eig, pqrt, pqrt_at, nbeta, nalpha, nbf, mol=None, maxiter=200, tol=1e-8, energy_tol=1e-10):
     """Resuelve CCSD con el formalismo restringido de singletes y multipletes.
 
-    Para sistemas cerrados se usa el backend PySCF. Para multipletes, el
-    artículo conserva las ecuaciones restringidas para las amplitudes y aplica
-    los factores de ocupación al evaluarla; por ello se usa el kernel manual.
+    Con una molécula se delegan las amplitudes a PySCF y se evalúa la energía
+    NOF-c con los pesos de ocupación. Sin ``mol``, los multipletes conservan el
+    kernel manual como fallback para compatibilidad de la API.
     ``pqrt`` y ``pqrt_at`` usan la convención chemists' original.
     """
-    if nbeta == nalpha:
+    if nbeta == nalpha or mol is not None:
         return ccsd_eq_pyscf(
             eig, pqrt, pqrt_at, nbeta, nalpha, nbf, mol=mol, maxiter=maxiter, tol=tol, energy_tol=energy_tol
         )

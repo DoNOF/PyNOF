@@ -507,6 +507,56 @@ def test_ccsd_eq_nof_open_shell_matches_restricted_reference(capsys):
     capsys.readouterr()
 
 
+def test_ccsd_eq_nof_pyscf_multiplet_matches_manual_with_nonzero_t1(monkeypatch, capsys):
+    from pyscf import gto
+    import pynof.postpnof as post
+
+    nbeta, nalpha, nbf = 1, 3, 4
+    rng = np.random.default_rng(42)
+    pqrt_at = _symmetric_eri(rng, nbf, scale=0.05)
+    pqrt = _symmetric_eri(rng, nbf, scale=0.05)
+    eig = np.array([-1.2, -0.8, -0.4, 0.7])
+    permuted = np.einsum("pqsr->sqpr", pqrt)
+    permuted_at = np.einsum("pqsr->sqpr", pqrt_at)
+
+    manual_amplitudes = {}
+    original_update = post.ccsd_update_t1_t2
+
+    def capture_update(ts, td, *args):
+        result = original_update(ts, td, *args)
+        manual_amplitudes["t1"] = result[0].copy()
+        manual_amplitudes["t2"] = result[1].copy()
+        return result
+
+    monkeypatch.setattr(post, "ccsd_update_t1_t2", capture_update)
+    expected = post.ccsd_eq(
+        eig, permuted, permuted_at, nbeta, nalpha, nbf,
+        maxiter=1000, tol=1e-10, energy_tol=1e-12,
+    )
+    monkeypatch.setattr(post, "ccsd_update_t1_t2", original_update)
+    assert np.linalg.norm(manual_amplitudes["t1"]) > 1e-8
+
+    pyscf_amplitudes = {}
+    original_energy = post.ccsd_energy
+
+    def capture_energy(ts, td, *args):
+        pyscf_amplitudes["t1"] = ts.copy()
+        pyscf_amplitudes["t2"] = td.copy()
+        return original_energy(ts, td, *args)
+
+    monkeypatch.setattr(post, "ccsd_energy", capture_energy)
+    mol = gto.M(atom="H 0 0 0; H 0 0 0.74", basis="6-31g", verbose=0)
+    actual = post.ccsd_eq_nof(
+        eig, pqrt, pqrt_at, nbeta, nalpha, nbf, mol=mol,
+        maxiter=1000, tol=1e-10, energy_tol=1e-12,
+    )
+
+    np.testing.assert_allclose(pyscf_amplitudes["t1"], manual_amplitudes["t1"], atol=2e-9, rtol=2e-7)
+    np.testing.assert_allclose(pyscf_amplitudes["t2"], manual_amplitudes["t2"], atol=2e-9, rtol=2e-7)
+    assert actual == pytest.approx(expected, abs=2e-10)
+    capsys.readouterr()
+
+
 def test_ccsd_eq_rejects_zero_denominators():
     pqrt = np.zeros((2, 2, 2, 2))
     with pytest.raises(ValueError, match="Zero denominator"):
