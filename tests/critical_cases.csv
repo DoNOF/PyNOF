@@ -1,0 +1,14 @@
+kind,name,geometry,basis,ipnof,occ_method,orb_method,ri,reference,tolerance,electron_pairs,restart_from,maxit,maxloop,gradient_orb,gradient_occ,energy_occ,r0,dr
+reference,lih_sto3g_pnof5,LiH,sto-3g,5,Trigonometric,ID,false,-7.8817144521,1e-5,2.0,,300,30,1e-5,1e-6,1e-10,,
+reference,lih_sto3g_pnof7,LiH,sto-3g,7,Trigonometric,ID,false,-7.8818466392,1e-5,2.0,,300,30,1e-5,1e-6,1e-10,,
+reference,lih_sto3g_gnof,LiH,sto-3g,8,Trigonometric,ID,false,-7.8851147750,1e-5,2.0,,300,30,1e-5,1e-6,1e-10,,
+reference,lih_631g_pnof5,LiH,6-31G,5,Trigonometric,ADAM,false,-7.9977676949,1e-4,2.0,,300,30,1e-5,1e-6,1e-10,,
+reference,lih_631g_pnof7,LiH,6-31G,7,Trigonometric,ADAM,false,-7.9978676276,1e-4,2.0,,300,30,1e-5,1e-6,1e-10,,
+reference,lih_631g_gnof,LiH,6-31G,8,Trigonometric,ADAM,false,-8.0002505107,1e-4,2.0,,300,30,1e-5,1e-6,1e-10,,
+reference,h2_sto3g_pnof6_softmax,H2,sto-3g,6,Softmax,ADAM,false,-1.13728383424845,1e-7,1.0,,300,10,1e-5,1e-6,1e-4,,
+reference,h2_sto3g_pnof6_trigonometric,H2,sto-3g,6,Trigonometric,ADAM,false,-1.13728383424845,1e-7,1.0,h2_sto3g_pnof6_softmax,300,10,1e-5,1e-6,1e-4,,
+reference,lih_sto3g_pnof6_trigonometric,LiH,sto-3g,6,Trigonometric,ADAM,false,-7.8818434180,1e-5,2.0,,300,10,1e-5,1e-6,1e-4,,
+reference,lih_sto3g_pnof6_softmax,LiH,sto-3g,6,Softmax,ADAM,false,-7.8818434180,1e-5,2.0,lih_sto3g_pnof6_trigonometric,300,10,1e-5,1e-6,1e-4,,
+full_ri,h2_ccpvdz_gnof,H2,cc-pvdz,8,Trigonometric,ID,,,5e-4,1.0,,300,30,1e-5,1e-6,1e-10,,
+gradient,h2_sto3g_gnof_full,H2,sto-3g,8,Trigonometric,ADAM,false,,2e-6,1.0,,300,30,1e-5,1e-6,1e-10,0.74,0.0001
+gradient,h2_sto3g_gnof_ri,H2,sto-3g,8,Trigonometric,ADAM,true,,2e-6,1.0,,300,30,1e-5,1e-6,1e-10,0.74,0.0001

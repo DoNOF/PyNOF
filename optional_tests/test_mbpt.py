@@ -6,6 +6,8 @@ import pytest
 import pynof
 from conftest import make_lih, make_params
 
+pytest_plugins = ["conftest"]
+
 
 def test_ecorrnondyn_uses_current_pair_sorting(monkeypatch):
     p = make_params(ipnof=7, no1=0, ndoc=2, nsoc=0, ncwo=2)

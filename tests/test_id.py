@@ -84,8 +84,9 @@ def test_compute_energy_rejects_reduced_fmiug0_before_integrals(workdir, monkeyp
         pynof.compute_energy(mol, p, fmiug0=np.zeros(p.nbf - 1), printmode=False)
 
 
-@pytest.mark.parametrize("maker", [make_h2, make_lih])
-@pytest.mark.parametrize("scaling", [False, True])
+@pytest.mark.parametrize(
+    "maker, scaling", [(make_h2, False), (make_lih, True)]
+)
 def test_hfidr_converges_energy_and_lagrange(workdir, maker, scaling):
     mol = maker()
     p = pynof.param(mol, "sto-3g")

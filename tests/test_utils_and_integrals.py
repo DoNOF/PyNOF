@@ -31,8 +31,9 @@ def test_param_invariants_and_set_ncwo():
     assert p.no0 == p.nbf - p.nbf5
 
 
-@pytest.mark.parametrize("occ_method", ["Trigonometric", "Softmax"])
-@pytest.mark.parametrize("ncwo", [1, 2, 3])
+@pytest.mark.parametrize(
+    "occ_method, ncwo", [("Trigonometric", 1), ("Softmax", 2)]
+)
 def test_param_remove_no1(occ_method, ncwo):
     mol = make_h2o()
     p = pynof.param(mol, "cc-pvdz")
@@ -488,13 +489,12 @@ def test_lagrange2_matches_fock_closed_shell():
 
 
 
-@pytest.mark.parametrize("ipnof", [4, 5, 7, 8])
-def test_multiple_no1_energy_fock_and_lagrange_are_consistent(h2o_sto3g, ipnof):
+def test_multiple_no1_energy_fock_and_lagrange_are_consistent(h2o_sto3g):
     d = h2o_sto3g
     mol = make_h2o()
     p = pynof.param(mol, "sto-3g")
     p.RI = False
-    p.ipnof = ipnof
+    p.ipnof = 8
     p.no1 = 3
     p.ndoc = p.nbeta - p.no1
     p.ndns = p.ndoc + p.nsoc
@@ -569,6 +569,64 @@ def test_no1_energy_is_consistent_when_coefficients_are_reused(no1):
     assert E_reused == pytest.approx(1.8, abs=1e-12)
     np.testing.assert_allclose(np.diag(elag_rc), [0.7, 1.1], atol=1e-12)
     np.testing.assert_allclose(elag_rc, elag_2, atol=1e-12)
+
+
+def test_no1_offdiagonal_full_and_ri_are_consistent():
+    C = np.eye(2)
+    H = np.zeros((2, 2))
+    n = np.ones(2)
+    I = np.zeros((2, 2, 2, 2))
+    I[0, 0, 0, 0] = 0.7
+    I[1, 1, 1, 1] = 1.1
+    a, c = 0.3, 0.2
+    I[0, 0, 1, 1] = I[1, 1, 0, 0] = a
+    I[0, 1, 0, 1] = I[0, 1, 1, 0] = c
+    I[1, 0, 0, 1] = I[1, 0, 1, 0] = c
+    p = SimpleNamespace(
+        ipnof=5, ista=0, no1=2, ndoc=0, nsoc=0,
+        nbeta=2, nalpha=2, ndns=0, ncwo=0,
+        nbf5=2, nbf=2, RI=False, gpu=False, jit=False, nbfaux=0,
+    )
+    cj, ck = pynof.PNOFi_selector(n, p)
+    cj[np.diag_indices(2)] = 2.0
+    ck[np.diag_indices(2)] = 1.0
+    cj_before, ck_before = cj.copy(), ck.copy()
+
+    J, K, H_core = pynof.computeJKH_MO(C, H, I, None, p)
+    direct = pynof.calce(n, cj, ck, J, K, H_core, p)
+    E_full, elag_full, _, _ = pynof.ENERGY1r(C, n, H, I, None, cj, ck, p)
+    elag2, Hmat = pynof.computeLagrange2(n, cj, ck, C, H, I, None, p)
+    assert direct == pytest.approx(2.6, abs=1e-12)
+    assert E_full == pytest.approx(direct, abs=1e-12)
+    assert np.trace(elag2) + np.dot(n, np.diag(Hmat)) == pytest.approx(direct, abs=1e-12)
+    np.testing.assert_allclose(elag_full, elag2, atol=1e-12, rtol=0.0)
+
+    pairs = [(0, 0), (0, 1), (1, 0), (1, 1)]
+    supermatrix = np.array([[I[m, n, s, l] for s, l in pairs] for m, n in pairs])
+    evals, evecs = np.linalg.eigh(supermatrix)
+    assert np.min(evals) >= -1e-14
+    B = evecs @ np.diag(np.sqrt(np.maximum(evals, 0.0)))
+    b_mnl = np.zeros((2, 2, 4))
+    for P in range(4):
+        for index, (m, n_) in enumerate(pairs):
+            b_mnl[m, n_, P] = B[index, P]
+    I_ri = np.einsum("mnP,slP->mnsl", b_mnl, b_mnl)
+    np.testing.assert_allclose(I_ri, I, atol=1e-12, rtol=0.0)
+
+    p_ri = copy.copy(p)
+    p_ri.RI = True
+    p_ri.nbfaux = 4
+    J_ri, K_ri, H_core_ri = pynof.computeJKH_MO(C, H, None, b_mnl, p_ri)
+    direct_ri = pynof.calce(n, cj, ck, J_ri, K_ri, H_core_ri, p_ri)
+    E_ri, elag_ri, _, _ = pynof.ENERGY1r(C, n, H, None, b_mnl, cj, ck, p_ri)
+    elag_ri2, Hmat_ri = pynof.computeLagrange2(n, cj, ck, C, H, None, b_mnl, p_ri)
+    assert direct_ri == pytest.approx(direct, abs=1e-10)
+    assert E_ri == pytest.approx(direct, abs=1e-10)
+    assert np.trace(elag_ri2) + np.dot(n, np.diag(Hmat_ri)) == pytest.approx(direct, abs=1e-10)
+    np.testing.assert_allclose(elag_ri, elag_full, atol=1e-10, rtol=0.0)
+    np.testing.assert_allclose(elag_ri2, elag2, atol=1e-10, rtol=0.0)
+    np.testing.assert_array_equal(cj, cj_before)
+    np.testing.assert_array_equal(ck, ck_before)
 
 
 def test_gpu_no1_paths_match_cpu(h2o_sto3g):

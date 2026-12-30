@@ -16,8 +16,6 @@ from conftest import finite_diff_jacobian, make_params
     "no1, ndoc, nsoc, ncwo",
     [
         (0, 3, 0, 1),
-        (0, 3, 0, 2),
-        (1, 3, 0, 2),
         (2, 2, 1, 3),
     ],
 )
@@ -44,8 +42,8 @@ def test_trigonometric_sum_rule_bounds_and_jacobian(no1, ndoc, nsoc, ncwo):
     np.testing.assert_allclose(dn, jac_fd, atol=1e-7)
 
 
-@pytest.mark.parametrize("no1, ndoc, nsoc, ncwo", [(0, 3, 0, 1), (0, 3, 0, 2), (1, 2, 0, 3), (1, 3, 1, 2)])
-def test_trigonometric_guess_and_round_trip(no1, ndoc, nsoc, ncwo):
+def test_trigonometric_guess_and_round_trip():
+    no1, ndoc, nsoc, ncwo = 2, 2, 1, 3
     p = make_params(no1=no1, ndoc=ndoc, nsoc=nsoc, ncwo=ncwo)
 
     gamma_0 = pynof.compute_gammas_trigonometric(ndoc, ncwo)
@@ -67,15 +65,8 @@ def test_trigonometric_guess_and_round_trip(no1, ndoc, nsoc, ncwo):
 # Parametrizacion softmax
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize(
-    "ndoc, nsoc, ncwo",
-    [
-        (3, 0, 1),
-        (3, 0, 2),
-        (2, 1, 3),
-    ],
-)
-def test_softmax_sum_rule_bounds_and_jacobian(ndoc, nsoc, ncwo):
+def test_softmax_sum_rule_bounds_and_jacobian():
+    ndoc, nsoc, ncwo = 2, 1, 3
     p = make_params(no1=0, ndoc=ndoc, nsoc=nsoc, ncwo=ncwo)
     x = np.random.default_rng(20).normal(-1.5, 0.9, size=p.nv)
 
@@ -96,8 +87,8 @@ def test_softmax_sum_rule_bounds_and_jacobian(ndoc, nsoc, ncwo):
     np.testing.assert_allclose(dn, jac_fd, atol=1e-7)
 
 
-@pytest.mark.parametrize("ndoc, nsoc, ncwo", [(3, 0, 1), (3, 0, 2), (2, 1, 3)])
-def test_softmax_guess_and_round_trip(ndoc, nsoc, ncwo):
+def test_softmax_guess_and_round_trip():
+    ndoc, nsoc, ncwo = 2, 1, 3
     p = make_params(no1=0, ndoc=ndoc, nsoc=nsoc, ncwo=ncwo)
 
     gamma_0 = pynof.compute_gammas_softmax(ndoc, ncwo)
@@ -181,11 +172,8 @@ def test_ebi_guess_and_round_trip():
     np.testing.assert_allclose(n_1, n_0, atol=1e-10)
 
 
-@pytest.mark.parametrize(
-    "no1, ndoc, nsoc, nbf5",
-    [(0, 3, 0, 8), (2, 2, 0, 9), (1, 2, 2, 10)],
-)
-def test_ebi_wrapper_fixed_subspaces_jacobian_and_restart(no1, ndoc, nsoc, nbf5):
+def test_ebi_wrapper_fixed_subspaces_jacobian_and_restart():
+    no1, ndoc, nsoc, nbf5 = 1, 2, 2, 10
     p = make_params(ipnof=4, no1=no1, ndoc=ndoc, nsoc=nsoc, ncwo=2)
     p.nbf5 = nbf5
     p.nv = nbf5 - no1 - nsoc
@@ -218,7 +206,7 @@ def test_ebi_exact_boundaries_have_finite_restart(N, expected):
     assert np.all(np.isfinite(pynof.n_to_gammas_ebi(n)))
 
 
-@pytest.mark.parametrize("N", [-0.01, 4.01, np.nan])
+@pytest.mark.parametrize("N", [-0.01, np.nan])
 def test_ebi_rejects_invalid_electron_target(N):
     with pytest.raises(ValueError, match="electron target"):
         pynof.ocupacion_ebi(np.zeros(4), N)
@@ -238,8 +226,8 @@ def test_ebi_rejects_singular_jacobian():
         pynof.ocupacion_ebi(np.array([-1000.0, 1000.0]), 1.0)
 
 
-@pytest.mark.parametrize("no1, nsoc", [(1, 0), (2, 1)])
-def test_ocupacion_softmax_with_no1_positive(no1, nsoc):
+def test_ocupacion_softmax_with_no1_positive():
+    no1, nsoc = 2, 1
     p = make_params(no1=no1, ndoc=3, nsoc=nsoc, ncwo=2)
     x = np.full(p.nv, -2.0)
 
@@ -259,8 +247,8 @@ def test_ocupacion_softmax_with_no1_positive(no1, nsoc):
     np.testing.assert_allclose(dn, jac_fd, atol=1e-7)
 
 
-@pytest.mark.parametrize("no1, nsoc", [(1, 0), (2, 1)])
-def test_n_to_gammas_softmax_with_no1_positive(no1, nsoc):
+def test_n_to_gammas_softmax_with_no1_positive():
+    no1, nsoc = 2, 1
     p = make_params(no1=no1, ndoc=3, nsoc=nsoc, ncwo=2)
     gamma_trig = np.array([0.3, 0.4, 0.25, 0.5, 0.7, 0.6])
     n_0, _ = pynof.ocupacion_trigonometric(

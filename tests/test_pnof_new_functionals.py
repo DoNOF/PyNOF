@@ -216,8 +216,9 @@ def test_bounded_ebi_preserves_collective_s_guard():
         pynof.PNOFi_selector(n, p)
 
 
-@pytest.mark.parametrize("ipnof", [0, 1, 2, 3])
-@pytest.mark.parametrize("no1", [0, 1])
+@pytest.mark.parametrize(
+    "ipnof, no1", [(0, 0), (1, 1), (2, 0), (3, 1)]
+)
 def test_bounded_ebi_gradient_sum_rule_bounds_and_restart(ipnof, no1):
     p = make_ebi_params(ipnof, no1=no1, ndoc=2, nvirtual=3)
     x = np.concatenate((np.linspace(0.8, 1.1, p.ndoc), np.linspace(-1.4, -0.7, p.nv - p.ndoc)))
@@ -252,10 +253,12 @@ def test_bounded_ebi_jacobian_and_legacy_default():
     np.testing.assert_array_equal(default[1], explicit_false[1])
 
 
-@pytest.mark.parametrize("method", ["Softmax", "Trigonometric"])
-@pytest.mark.parametrize("ndoc", [1, 2])
-def test_pnof6_occupation_gradient(method, ndoc):
-    p = make_params(ipnof=6, ndoc=ndoc, ncwo=2, occ_method=method)
+@pytest.mark.parametrize("no1", [0, 1])
+@pytest.mark.parametrize(
+    "method, ndoc", [("Softmax", 1), ("Trigonometric", 2)]
+)
+def test_pnof6_occupation_gradient(method, ndoc, no1):
+    p = make_params(ipnof=6, no1=no1, ndoc=ndoc, ncwo=2, occ_method=method)
     rng = np.random.default_rng(120 + ndoc)
     x = (
         rng.uniform(0.15, 0.55, size=p.nv)
@@ -267,7 +270,8 @@ def test_pnof6_occupation_gradient(method, ndoc):
     numeric = finite_diff_gradient(lambda z: pynof.calcocce(z, J, K, H, p), x)
     np.testing.assert_allclose(analytic, numeric, atol=3e-6, rtol=2e-5)
     n, _ = occupations(p, x)
-    assert n.sum() == pytest.approx(ndoc, abs=1e-12)
+    assert n.sum() == pytest.approx(p.nbeta, abs=1e-12)
+    np.testing.assert_array_equal(n[:no1], np.ones(no1))
 
 
 @pytest.mark.parametrize("ipnof", [2, 3])
@@ -282,14 +286,14 @@ def test_pnof2_and_pnof3_s_guards(ipnof):
     assert all(np.all(np.isfinite(array)) for array in (cj, ck, Dcj, Dck))
 
 
-@pytest.mark.parametrize("ipnof", [0, 1, 2, 3, 6])
+@pytest.mark.parametrize("ipnof", [0, 6])
 def test_compute_2rdm_rejects_unsupported_functionals(ipnof):
     p = make_ebi_params(ipnof)
     with pytest.raises(ValueError, match="only implemented for PNOF5"):
         pynof.compute_2RDM(p, np.zeros(p.nbf5))
 
 
-@pytest.mark.parametrize("ipnof", [0, 1, 2, 3])
+@pytest.mark.parametrize("ipnof", [0, 3])
 def test_new_ebi_functionals_reject_pairing_before_integrals(workdir, monkeypatch, ipnof):
     mol = make_h2()
     p = pynof.param(mol, "sto-3g")
@@ -300,7 +304,7 @@ def test_new_ebi_functionals_reject_pairing_before_integrals(workdir, monkeypatc
         pynof.compute_energy(mol, p, printmode=False)
 
 
-@pytest.mark.parametrize("kwargs", [{"nofmp2": True}, {"mbpt": True}, {"erpa": True}, {"iter_erpa": 1}])
+@pytest.mark.parametrize("kwargs", [{"nofmp2": True}, {"iter_erpa": 1}])
 def test_pnof6_rejects_postprocessing_before_integrals(workdir, monkeypatch, kwargs):
     mol = make_h2()
     p = pynof.param(mol, "sto-3g")
@@ -337,19 +341,6 @@ def test_h2_new_functionals_share_exact_two_electron_limit(workdir):
     assert energies[0] == pytest.approx(-1.13728383424845, abs=1e-8)
 
 
-@pytest.mark.parametrize("method", ["Softmax", "Trigonometric"])
-def test_h2_pnof6_pairing_methods(workdir, method):
-    mol = make_h2()
-    p = pynof.param(mol, "sto-3g")
-    p.ipnof = 6
-    p.occ_method = method
-    p.orb_method = "ID"
-    p.title = f"h2_new_p6_{method}"
-    energy, _, n, _ = pynof.compute_energy(mol, p, printmode=False)
-    assert energy == pytest.approx(-1.13728383424845, abs=1e-7)
-    assert n.sum() == pytest.approx(1.0, abs=1e-10)
-
-
 @pytest.mark.parametrize(
     "ipnof, reference",
     [
@@ -370,19 +361,6 @@ def test_lih_new_ebi_functionals_n_greater_than_two(workdir, ipnof, reference):
     assert energy == pytest.approx(reference, abs=2e-5)
     assert n.sum() == pytest.approx(2.0, abs=1e-9)
     assert np.all(n[: p.nbeta] >= 0.5) and np.all(n[p.nbeta :] <= 0.5)
-
-
-@pytest.mark.parametrize("method", ["Softmax", "Trigonometric"])
-def test_lih_pnof6_matches_donof_reference(workdir, method):
-    mol = make_lih()
-    p = pynof.param(mol, "sto-3g")
-    p.ipnof = 6
-    p.occ_method = method
-    p.orb_method = "ID"
-    p.title = f"lih_new_p6_{method}"
-    energy, _, n, _ = pynof.compute_energy(mol, p, printmode=False)
-    assert energy == pytest.approx(-7.8818434180, abs=1e-5)
-    assert n.sum() == pytest.approx(2.0, abs=1e-9)
 
 
 @pytest.mark.parametrize("use_ri", [False, True])

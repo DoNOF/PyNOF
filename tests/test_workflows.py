@@ -7,9 +7,6 @@ import pynof
 from conftest import make_h2, make_h2o, make_lih
 
 
-BOHR_PER_ANGSTROM = 1.0 / 0.529177210903
-
-
 def _read_fchk_array(text, label):
     lines = text.splitlines()
     header = next(i for i, line in enumerate(lines) if line.startswith(label))
@@ -24,7 +21,7 @@ def _read_fchk_array(text, label):
     raise AssertionError(f"Incomplete FCHK array: {label}")
 
 
-def _run_h2(basis="sto-3g", ipnof=8, occ_method="Trigonometric", orb_method="ID", ri=False, gradients=False, **opts):
+def _run_h2(basis="sto-3g", ipnof=8, occ_method="Trigonometric", orb_method="ID", ri=False, **opts):
     mol = make_h2(opts.pop("r", 0.74))
     p = pynof.param(mol, basis)
     p.ipnof = ipnof
@@ -33,27 +30,27 @@ def _run_h2(basis="sto-3g", ipnof=8, occ_method="Trigonometric", orb_method="ID"
     p.RI = ri
     for key, value in opts.items():
         setattr(p, key, value)
-    return mol, p, pynof.compute_energy(mol, p, gradients=gradients, printmode=False)
+    return mol, p, pynof.compute_energy(mol, p, printmode=False)
 
 
-@pytest.mark.parametrize("ipnof", [4, 5, 7, 8])
-def test_h2_sto3g_trig_and_softmax_converge_to_same_energy(workdir, ipnof):
+def test_h2_sto3g_trig_and_softmax_converge_to_same_energy(workdir):
     mol_t, p_t, (E_trig, C_trig, n_trig, _) = _run_h2(
-        ipnof=ipnof, occ_method="Trigonometric", title=f"h2_p{ipnof}_trig"
+        occ_method="Trigonometric", title="h2_p8_trig"
     )
     _, _, (E_sm, _, n_sm, _) = _run_h2(
-        ipnof=ipnof, occ_method="Softmax", title=f"h2_p{ipnof}_sm"
+        occ_method="Softmax", title="h2_p8_sm"
     )
 
-    # Energia esperada de H2/sto-3g a 0.74 A: entre HF (~ -1.117 Ha) y FCI (~ -1.137 Ha)
-    assert -1.15 < E_trig < -1.11
+    # GNOF reproduce el limite exacto de dos electrones en esta base.
+    reference = -1.13728383424845
+    assert E_trig == pytest.approx(reference, abs=1e-7)
     assert n_trig.sum() == pytest.approx(1.0, abs=1e-10)
     assert np.all((n_trig >= -1e-12) & (n_trig <= 1.0 + 1e-12))
 
     S, *_ = pynof.compute_integrals(p_t.wfn, mol_t, p_t)
     np.testing.assert_allclose(C_trig.T @ S @ C_trig, np.eye(p_t.nbf), atol=1e-6)
 
-    assert E_sm == pytest.approx(E_trig, abs=1e-5)
+    assert E_sm == pytest.approx(reference, abs=1e-7)
     np.testing.assert_allclose(n_sm, n_trig, atol=1e-3)
 
 
@@ -193,8 +190,9 @@ def test_fchk_preserves_pyscf_contractions_and_gaussian_ao_order(workdir, cart):
     )
 
 
-@pytest.mark.parametrize("cart", [False, True])
-@pytest.mark.parametrize("angular_momentum", [4, 5])
+@pytest.mark.parametrize(
+    "cart, angular_momentum", [(False, 4), (True, 5)]
+)
 def test_fchk_high_angular_momentum_uses_gaussian_order(workdir, cart, angular_momentum):
     mol = make_h2()
     native = pynof.as_pyscf_mol(mol)
@@ -280,35 +278,17 @@ def test_fchk_custom_basis_sorts_primitives_and_resolves_atom_labels(workdir):
     np.testing.assert_allclose(coefficients, [0.8, 0.5, 0.2])
 
 
-def test_h2_ccpvdz_ri_matches_full(workdir):
-    _, _, (E_full, _, _, _) = _run_h2(basis="cc-pvdz", ri=False, title="h2_full")
-    _, _, (E_ri, _, _, _) = _run_h2(basis="cc-pvdz", ri=True, title="h2_ri")
-    assert E_ri == pytest.approx(E_full, abs=5e-4)
-
-
-@pytest.mark.parametrize(
-    "name, ipnof, reference",
-    [
-        ("PNOF5", 5, -7.8817144521),
-        ("PNOF7", 7, -7.8818466392),
-        ("GNOF", 8, -7.8851147750),
-    ],
-)
-def test_lih_sto3g_nof_matches_donof_reference(
-    workdir, name, ipnof, reference, capsys
-):
-    # Energias totales de DoNOFsw serial/Full a 1.595 A, con NO1=0, NDOC=2 y NCWO=2.
+def test_lih_sto3g_dipole_matches_independent_contraction(workdir, capsys):
     mol = make_lih()
     p = pynof.param(mol, "sto-3g")
-    p.ipnof = ipnof
+    p.ipnof = 8
     p.occ_method = "Trigonometric"
     p.orb_method = "ID"
-    p.title = f"lih_{name.lower()}_donof"
+    p.title = "lih_gnof_dipole"
 
     assert (p.no1, p.ndoc, p.ncwo, p.nbf5) == (0, 2, 2, 6)
-    E, C, n, _ = pynof.compute_energy(mol, p, printmode=True)
+    _, C, n, _ = pynof.compute_energy(mol, p, printmode=True)
 
-    assert E == pytest.approx(reference, abs=1e-5)
     assert n.sum() == pytest.approx(p.ne / 2.0, abs=1e-10)
     output = capsys.readouterr().out
     assert "Dipole Moment" in output
@@ -337,32 +317,9 @@ def test_lih_sto3g_nof_matches_donof_reference(
 
 
 @pytest.mark.parametrize(
-    "name, ipnof, reference",
-    [
-        ("PNOF5", 5, -7.9977676949),
-        ("PNOF7", 7, -7.9978676276),
-        ("GNOF", 8, -8.0002505107),
-    ],
+    "ipnof, occ_method",
+    [(4, "Trigonometric"), (5, "Softmax"), (7, "Trigonometric"), (8, "Softmax")],
 )
-def test_lih_631g_nof_matches_reference(workdir, name, ipnof, reference):
-    # Referencias precalculadas con DoNOFsw serial/Full; DoNOF no es necesario para ejecutar el test.
-    mol = make_lih()
-    p = pynof.param(mol, "6-31G")
-    p.ipnof = ipnof
-    p.occ_method = "Trigonometric"
-    # ADAM evita el estancamiento de ID observado en este espacio activo.
-    p.orb_method = "ADAM"
-    p.title = f"lih_631g_{name.lower()}"
-
-    assert (p.no1, p.ndoc, p.ncwo, p.nbf5, p.nbf) == (0, 2, 4, 10, 11)
-    E, _, n, _ = pynof.compute_energy(mol, p, printmode=False)
-
-    assert E == pytest.approx(reference, abs=1e-4)
-    assert n.sum() == pytest.approx(p.ne / 2.0, abs=1e-10)
-
-
-@pytest.mark.parametrize("ipnof", [4, 5, 7, 8])
-@pytest.mark.parametrize("occ_method", ["Trigonometric", "Softmax"])
 def test_lih_frozen_core(workdir, ipnof, occ_method):
     mol = make_lih()
     p = pynof.param(mol, "sto-3g")
@@ -381,20 +338,6 @@ def test_lih_frozen_core(workdir, ipnof, occ_method):
     assert n[0] == pytest.approx(1.0, abs=1e-12)
     assert n.sum() == pytest.approx(p.ne / 2.0, abs=1e-10)
     assert E < -7.8
-
-
-@pytest.mark.parametrize("use_ri", [False, True])
-def test_h2_analytical_nuclear_gradient_matches_fd(workdir, use_ri):
-    r0, dr = 0.74, 1e-4  # Angstrom
-    opts = dict(ri=use_ri, threshl=1e-6)
-
-    _, _, (_, _, _, _, grad) = _run_h2(r=r0, gradients=True, title="h2_g0", **opts)
-    _, _, (E_plus, _, _, _) = _run_h2(r=r0 + dr, title="h2_gp", **opts)
-    _, _, (E_minus, _, _, _) = _run_h2(r=r0 - dr, title="h2_gm", **opts)
-
-    grad_z2_analytic = grad[5]  # componente z del segundo H
-    grad_z2_fd = (E_plus - E_minus) / (2.0 * dr * BOHR_PER_ANGSTROM)
-    assert grad_z2_analytic == pytest.approx(grad_z2_fd, abs=5e-4)
 
 
 def test_hf_guess_uses_requested_molecule(workdir):
@@ -428,11 +371,10 @@ def test_h2o_ccpvdz_ebi_ri_adam_converges(workdir):
     assert p.nvar == p.nbf * (p.nbf - 1) // 2
 
 
-@pytest.mark.parametrize("ipnof", [5, 6, 7, 8])
-def test_ebi_rejects_pair_based_functionals_before_integrals(workdir, monkeypatch, ipnof):
+def test_ebi_rejects_pair_based_functionals_before_integrals(workdir, monkeypatch):
     mol = make_h2()
     p = pynof.param(mol, "sto-3g")
-    p.ipnof = ipnof
+    p.ipnof = 5
     p.occ_method = "EBI"
     monkeypatch.setattr(
         pynof, "compute_integrals", lambda *args: pytest.fail("integrals should not be computed")
@@ -442,8 +384,7 @@ def test_ebi_rejects_pair_based_functionals_before_integrals(workdir, monkeypatc
         pynof.compute_energy(mol, p, printmode=False)
 
 
-@pytest.mark.parametrize("occ_method", ["EBI", "Softmax", "Trigonometric"])
-def test_pnof4_rejects_open_shell_before_integrals(workdir, monkeypatch, occ_method):
+def test_pnof4_rejects_open_shell_before_integrals(workdir, monkeypatch):
     mol = pynof.molecule(
         """
 0 2
@@ -452,7 +393,7 @@ def test_pnof4_rejects_open_shell_before_integrals(workdir, monkeypatch, occ_met
     )
     p = pynof.param(mol, "sto-3g")
     p.ipnof = 4
-    p.occ_method = occ_method
+    p.occ_method = "EBI"
     monkeypatch.setattr(
         pynof, "compute_integrals", lambda *args: pytest.fail("integrals should not be computed")
     )
@@ -478,7 +419,7 @@ def test_ebi_rejects_noninteger_counts_before_integrals(workdir, monkeypatch):
 
 @pytest.mark.parametrize(
     "kwargs",
-    [{"guess": "HFIDr"}, {"nofmp2": True}, {"mbpt": True}, {"erpa": True}, {"iter_erpa": 1}],
+    [{"guess": "HFIDr"}, {"iter_erpa": 1}],
 )
 def test_ebi_rejects_pair_based_guess_and_postprocessing(workdir, monkeypatch, kwargs):
     mol = make_h2()

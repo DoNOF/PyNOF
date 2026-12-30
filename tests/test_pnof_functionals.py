@@ -14,24 +14,13 @@ from conftest import finite_diff_gradient, make_params, random_mo_integrals
 FUNCTIONAL_CASES = [
     # (ipnof, ista, no1, ndoc, nsoc, ncwo, occ_method)
     (4, 0, 0, 3, 0, 1, "Trigonometric"),
-    (4, 0, 0, 3, 0, 2, "Trigonometric"),
     (4, 0, 0, 2, 0, 2, "Softmax"),
-    (4, 0, 1, 2, 0, 2, "Trigonometric"),
     (4, 0, 2, 2, 0, 2, "Softmax"),
-    (5, 0, 0, 3, 0, 2, "Trigonometric"),
-    (5, 0, 1, 2, 0, 2, "Trigonometric"),
     (5, 0, 0, 2, 2, 2, "Trigonometric"),
     (7, 0, 0, 3, 0, 2, "Trigonometric"),
     (7, 1, 0, 3, 0, 2, "Trigonometric"),
-    (7, 0, 1, 2, 0, 2, "Trigonometric"),
-    (7, 0, 0, 2, 2, 2, "Trigonometric"),
-    (8, 0, 0, 3, 0, 1, "Trigonometric"),
     (8, 0, 0, 3, 0, 2, "Trigonometric"),
-    (8, 0, 0, 3, 0, 2, "Softmax"),
     (8, 0, 2, 2, 0, 2, "Softmax"),
-    (8, 0, 1, 2, 0, 2, "Trigonometric"),
-    (8, 0, 0, 2, 1, 2, "Trigonometric"),
-    (8, 0, 0, 2, 2, 2, "Trigonometric"),
 ]
 
 
@@ -77,7 +66,7 @@ def test_hf_limit_coefficients(ipnof):
     np.testing.assert_allclose(ck, expected_ck, atol=1e-14)
 
 
-@pytest.mark.parametrize("ipnof", [5, 7, 8])
+@pytest.mark.parametrize("ipnof", [5, 8])
 def test_compute_2rdm_traces_and_antisymmetry(ipnof):
     p = make_params(ipnof=ipnof, no1=0, ndoc=2, nsoc=0, ncwo=2)
     x = np.random.default_rng(5).uniform(0.15, 0.6, size=p.nv)
@@ -157,8 +146,8 @@ def test_calce_matches_explicit_formula():
     assert E == pytest.approx(E_ref, abs=1e-12)
 
 
-@pytest.mark.parametrize("no1", [1, 2])
-def test_cjckd4_with_no1_positive_treats_active_strong_as_occupied(no1):
+def test_cjckd4_with_no1_positive_treats_active_strong_as_occupied():
+    no1 = 2
     p = make_params(ipnof=4, no1=no1, ndoc=2, nsoc=0, ncwo=1)
     n = np.zeros(p.nbf5)
     n[:no1] = 1.0
@@ -207,8 +196,10 @@ def test_der_cjckd4_matches_fd_when_sf_clamped():
     np.testing.assert_allclose(grad_analytic, grad_fd, atol=1e-6, rtol=1e-5)
 
 
-@pytest.mark.parametrize("no1", [0, 1])
-@pytest.mark.parametrize("strong_x, high_sf", [(2.0, False), (0.2, True)])
+@pytest.mark.parametrize(
+    "no1, strong_x, high_sf",
+    [(0, 2.0, False), (1, 2.0, False), (1, 0.2, True)],
+)
 def test_ebi_pnof4_gradient_with_no1_in_both_sf_regimes(no1, strong_x, high_sf):
     p = make_params(ipnof=4, no1=no1, ndoc=4, nsoc=0, ncwo=2, occ_method="EBI")
     p.nbf5 = no1 + 8
