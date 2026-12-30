@@ -85,7 +85,7 @@ def fchk(filename, wfn, mol, jobtype, E_t, elag, n, C, p):
     print("Number of alpha electrons                  I           {:6d}".format(p.nalpha), file=f)
     print("Number of beta electrons                   I           {:6d}".format(p.nbeta), file=f)
     print("Number of basis functions                  I           {:6d}".format(p.nbf), file=f)
-    print("Number of independant functions            I           {:6d}".format(p.nbf5), file=f)
+    print("Number of independent functions            I           {:6d}".format(p.nbf5), file=f)
     print("Number of contracted shells                I           {:6d}".format(wfn.basisset().nshell()), file=f)
     print("Highest angular momentum                   I           {:6d}".format(wfn.basisset().max_am()), file=f)
     print(
@@ -160,25 +160,26 @@ def fchk(filename, wfn, mol, jobtype, E_t, elag, n, C, p):
             if idata % 5 == 0 or idata == wfn.basisset().nprimitive():
                 print("", file=f)
 
-    e_val = elag[np.diag_indices(p.nbf)]
+    e_val = elag[np.diag_indices(p.nbf)][: p.nbf5]
+    C_active = C_new[:, : p.nbf5]
 
-    print("Alpha Orbital Energies                     R   N=      {:6d}".format(p.nbf), file=f)
-    for i in range(p.nbf):
+    print("Alpha Orbital Energies                     R   N=      {:6d}".format(p.nbf5), file=f)
+    for i in range(p.nbf5):
         print(" {: .8e}".format(e_val[i]), end="", file=f)
-        if (i + 1) % 5 == 0 or i + 1 == p.nbf:
+        if (i + 1) % 5 == 0 or i + 1 == p.nbf5:
             print("", file=f)
     #    print("Beta Orbital Energies                      R   N=      {:6d}".format(p.nbf),file=f)
     #    for i in range(p.nbf):
     #        print(" {: .8e}".format(e_val[i]),end ="", file=f)
     #        if((i+1)%5==0 or i+1==p.nbf):
     #            print("",file=f)
-    print("Alpha MO coefficients                      R   N=      {:6d}".format(p.nbf * p.nbf), file=f)
+    print("Alpha MO coefficients                      R   N=      {:6d}".format(p.nbf * p.nbf5), file=f)
     idata = 0
-    for j in range(p.nbf):
+    for j in range(p.nbf5):
         for i in range(p.nbf):
             idata += 1
-            print(" {: .8e}".format(C_new[i, j]), end="", file=f)
-            if idata % 5 == 0 or idata == int(p.nbf * p.nbf):
+            print(" {: .8e}".format(C_active[i, j]), end="", file=f)
+            if idata % 5 == 0 or idata == int(p.nbf * p.nbf5):
                 print("", file=f)
     #    print("Beta MO coefficients                       R   N=       {:6d}".format(p.nbf*p.nbf),file=f)
     #    idata = 0
@@ -189,7 +190,7 @@ def fchk(filename, wfn, mol, jobtype, E_t, elag, n, C, p):
     #            if(idata%5==0 or idata==int(p.nbf*p.nbf)):
     #                print("",file=f)
     print("Total SCF Density                          R   N=       {:6d}".format(int(p.nbf * (p.nbf + 1) / 2)), file=f)
-    DM = 2 * np.einsum("i,mi,ni->mn", n, C_new[:, : p.nbf5], C_new[:, : p.nbf5])
+    DM = 2 * np.einsum("i,mi,ni->mn", n, C_active, C_active)
     idata = 0
     for mu in range(p.nbf):
         for nu in range(mu + 1):

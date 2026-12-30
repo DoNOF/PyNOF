@@ -28,20 +28,16 @@ def computeF_RC_CPU(J, K, n, H, cj12, ck12, p):
     F = np.zeros((p.nbf5, p.nbf, p.nbf))
     n_diagonal = pynof.diagonal_coulomb_weights(n, p)
 
-    ini = 0
-    if p.no1 > 1:
-        ini = p.no1
-
     # nH
     F += np.einsum("i,mn->imn", n, H, optimize=True)  # i = [1,nbf5]
 
     # nJ
-    F[ini : p.nbeta, :, :] += np.einsum(
+    F[: p.nbeta, :, :] += np.einsum(
         "i,imn->imn",
-        n_diagonal[ini : p.nbeta],
-        J[ini : p.nbeta, :, :],
+        n_diagonal[: p.nbeta],
+        J[: p.nbeta, :, :],
         optimize=True,
-    )  # i = [ini,nbeta]
+    )  # i = [1,nbeta]
     F[p.nalpha : p.nbf5, :, :] += np.einsum(
         "i,imn->imn",
         n_diagonal[p.nalpha : p.nbf5],
@@ -50,14 +46,14 @@ def computeF_RC_CPU(J, K, n, H, cj12, ck12, p):
     )  # i = [nalpha,nbf5]
 
     # C^J J
-    np.fill_diagonal(cj12[ini:, ini:], 0)  # Remove diag.
+    cj12 = cj12.copy()
+    np.fill_diagonal(cj12, 0)  # Remove diag.
     F += np.einsum("ij,jmn->imn", cj12, J, optimize=True)  # i = [1,nbf5]
-    # F[ini:p.nbf5,:,:] -= np.einsum('ii,imn->imn',cj12[ini:p.nbf5,ini:p.nbf5],J[ini:p.nbf5,:,:],optimize=True) # quita i==j
 
     # -C^K K
-    np.fill_diagonal(ck12[ini:, ini:], 0)  # Remove diag.
+    ck12 = ck12.copy()
+    np.fill_diagonal(ck12, 0)  # Remove diag.
     F -= np.einsum("ij,jmn->imn", ck12, K, optimize=True)  # i = [1,nbf5]
-    # F[ini:p.nbf5,:,:] += np.einsum('ii,imn->imn',ck12[ini:p.nbf5,ini:p.nbf5],K[ini:p.nbf5,:,:],optimize=True) # quita i==j
 
     return F
 
@@ -66,18 +62,20 @@ def computeF_RC_GPU(J, K, n, H, cj12, ck12, p):
 
     # Matriz de Fock Generalizada
     F = cp.zeros((p.nbf5, p.nbf, p.nbf))
-    n_diagonal = pynof.diagonal_coulomb_weights(n, p)
-
-    ini = 0
-    if p.no1 > 1:
-        ini = p.no1
+    n_diagonal = cp.array(pynof.diagonal_coulomb_weights(n, p))
+    J = cp.array(J)
+    K = cp.array(K)
+    n = cp.array(n)
+    H = cp.array(H)
+    cj12 = cp.array(cj12)
+    ck12 = cp.array(ck12)
 
     # nH
     F += cp.einsum("i,mn->imn", n, H, optimize=True)  # i = [1,nbf5]
 
     # nJ
-    F[ini : p.nbeta, :, :] += cp.einsum(
-        "i,imn->imn", n_diagonal[ini : p.nbeta], J[ini : p.nbeta, :, :], optimize=True
+    F[: p.nbeta, :, :] += cp.einsum(
+        "i,imn->imn", n_diagonal[: p.nbeta], J[: p.nbeta, :, :], optimize=True
     )
     F[p.nalpha : p.nbf5, :, :] += cp.einsum(
         "i,imn->imn",
@@ -87,11 +85,13 @@ def computeF_RC_GPU(J, K, n, H, cj12, ck12, p):
     )
 
     # C^J J
-    np.fill_diagonal(cj12[ini:, ini:], 0)  # Remove diag.
+    cj12 = cj12.copy()
+    cp.fill_diagonal(cj12, 0)  # Remove diag.
     F += cp.einsum("ij,jmn->imn", cj12, J, optimize=True)
 
     # -C^K K
-    np.fill_diagonal(ck12[ini:, ini:], 0)  # Remove diag.
+    ck12 = ck12.copy()
+    cp.fill_diagonal(ck12, 0)  # Remove diag.
     F -= cp.einsum("ij,jmn->imn", ck12, K, optimize=True)
 
     return F.get()
@@ -115,6 +115,8 @@ def computeLagrange2(n, cj12, ck12, C, H, I, b_mnl, p):
     else:
         Hmat, I_MO = pynof.JKH_MO_tmp(C, H, I, b_mnl, p)
 
+    cj12 = cj12.copy()
+    ck12 = ck12.copy()
     np.fill_diagonal(cj12, 0)  # Remove diag.
     np.fill_diagonal(ck12, 0)  # Remove diag.
     n_diagonal = pynof.diagonal_coulomb_weights(n, p)
@@ -343,22 +345,31 @@ def fmiug_diis(fk, fmiug, idiis, bdiis, cdiis, maxdiff, ndiis, perdiis):
 
 def check_ortho(C, S, p, printmode=True):
 
+    expected_shape = (p.nbf, p.nbf)
+    if C.shape != expected_shape or S.shape != expected_shape:
+        raise ValueError(f"C and S must both have shape {expected_shape}")
+
     # Revisa ortonormalidad
-    orthonormality = True
     CTSC = np.matmul(np.matmul(np.transpose(C), S), C)
     ortho_deviation = np.abs(CTSC - np.identity(p.nbf))
-    if np.any(ortho_deviation > 10**-6):
-        orthonormality = False
-    if not orthonormality:
+    max_deviation = (
+        float(ortho_deviation.max())
+        if np.all(np.isfinite(ortho_deviation))
+        else np.inf
+    )
+    if max_deviation > 10**-6:
         if printmode:
             print(
                 "Orthonormality violations {:d}, Maximum Violation {:f}".format(
-                    (ortho_deviation > 10**-6).sum(), ortho_deviation.max()
+                    (ortho_deviation > 10**-6).sum(), max_deviation
                 )
             )
             print("Trying to orthonormalize")
         C = orthonormalize(C, S)
-        C = check_ortho(C, S, p, printmode)
+        CTSC = np.matmul(np.matmul(np.transpose(C), S), C)
+        ortho_deviation = np.abs(CTSC - np.identity(p.nbf))
+        if not np.all(np.isfinite(ortho_deviation)) or ortho_deviation.max() > 10**-6:
+            raise ValueError("Orthonormalization did not produce orthonormal orbitals")
     elif printmode:
         print("No violations of the orthonormality")
     for j in range(p.nbf):
@@ -375,23 +386,74 @@ def check_ortho(C, S, p, printmode=True):
 
 
 def orthonormalize(C, S):
+    C = np.asarray(C)
+    S = np.asarray(S)
+    if (
+        C.ndim != 2
+        or S.ndim != 2
+        or C.shape != S.shape
+        or C.shape[0] != C.shape[1]
+        or C.shape[0] == 0
+    ):
+        raise ValueError("C and S must be nonempty square matrices with the same shape")
+    if not np.all(np.isfinite(C)) or not np.all(np.isfinite(S)):
+        raise ValueError("C and S must contain only finite values")
+
+    nbf = C.shape[0]
     eigval, eigvec = eigh(S)
+    lambda_max = float(eigval[-1])
+    if not np.isfinite(lambda_max) or lambda_max <= 0.0:
+        raise ValueError("Overlap matrix must be positive definite")
+    cutoff = nbf * np.finfo(float).eps * lambda_max
+    if eigval[0] < -cutoff:
+        raise ValueError(
+            f"Overlap matrix is not positive semidefinite: lambda_min={eigval[0]:.3e}"
+        )
+    rank = int(np.count_nonzero(eigval > cutoff))
+    if rank != nbf:
+        raise ValueError(
+            f"Overlap matrix has numerical rank {rank}; {nbf} independent orbitals "
+            f"are required (lambda_min={eigval[0]:.3e}, "
+            f"lambda_max={lambda_max:.3e}, cutoff={cutoff:.3e})"
+        )
+
     S_12 = np.einsum("ij,j->ij", eigvec, eigval ** (-1 / 2), optimize=True)
+    max_deviation = np.inf
+    for _ in range(2):
+        Cnew = np.einsum("ik,kj->ij", S, C, optimize=True)
+        Cnew2 = np.einsum("ki,kj->ij", S_12, Cnew)
+        if not np.all(np.isfinite(Cnew2)):
+            raise ValueError("Coefficient transformation produced nonfinite values")
+        column_scales = np.max(np.abs(Cnew2), axis=0)
+        if np.any(column_scales == 0.0):
+            raise ValueError("Coefficient matrix is numerically rank deficient")
+        # Positive column scaling preserves MGS directions and avoids norm underflow/overflow.
+        Cnew2 = Cnew2 / column_scales
+        column_norms = np.linalg.norm(Cnew2, axis=0)
 
-    Cnew = np.einsum("ik,kj->ij", S, C, optimize=True)
+        for i in range(nbf):
+            norm = np.linalg.norm(Cnew2[:, i])
+            tolerance = nbf * np.finfo(float).eps * column_norms[i]
+            if not np.isfinite(norm) or norm <= tolerance:
+                raise ValueError(
+                    f"Coefficient matrix is numerically rank deficient at orbital {i}"
+                )
+            Cnew2[:, i] = Cnew2[:, i] / norm
+            for j in range(i + 1, nbf):
+                val = -np.einsum("k,k->", Cnew2[:, i], Cnew2[:, j], optimize=True)
+                Cnew2[:, j] = Cnew2[:, j] + val * Cnew2[:, i]
 
-    Cnew2 = np.einsum("ki,kj->ij", S_12, Cnew)
+        C = np.einsum("ik,kj->ij", S_12, Cnew2, optimize=True)
+        ortho_deviation = np.abs(C.T @ S @ C - np.identity(nbf))
+        if np.all(np.isfinite(ortho_deviation)):
+            max_deviation = float(ortho_deviation.max())
+            if max_deviation <= 10**-6:
+                return C
 
-    for i in range(Cnew2.shape[1]):
-        norm = np.einsum("k,k->", Cnew2[:, i], Cnew2[:, i], optimize=True)
-        Cnew2[:, i] = Cnew2[:, i] / np.sqrt(norm)
-        for j in range(i + 1, Cnew2.shape[1]):
-            val = -np.einsum("k,k->", Cnew2[:, i], Cnew2[:, j], optimize=True)
-            Cnew2[:, j] = Cnew2[:, j] + val * Cnew2[:, i]
-
-    C = np.einsum("ik,kj->ij", S_12, Cnew2, optimize=True)
-
-    return C
+    raise ValueError(
+        "Orthonormalization failed after two attempts; "
+        f"maximum deviation is {max_deviation:.3e}"
+    )
 
 
 def rotate_orbital(y, C, p):

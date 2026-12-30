@@ -452,11 +452,14 @@ def test_pnof0_special_diagonal_nuclear_lagrangian_gradient(use_ri):
     x += rng.uniform(-0.05, 0.05, size=p.nv)
     n, _ = occupations(p, x)
     cj, ck = pynof.PNOFi_selector(n, p)
-    _, elag, _, _ = pynof.ENERGY1r(C, n, H, I, b_mnl, cj.copy(), ck.copy(), p)
+    _, elag, _, _ = pynof.ENERGY1r(C, n, H, I, b_mnl, cj, ck, p)
     lag = 2 * np.einsum("mq,qp,np->mn", C, elag, C, optimize=True)
+    cj_before, ck_before = cj.copy(), ck.copy()
     analytic = pynof.compute_geom_gradients(
-        p.wfn, mol, n, C, cj.copy(), ck.copy(), elag, p
+        p.wfn, mol, n, C, cj, ck, elag, p
     )[1, 2]
+    np.testing.assert_array_equal(cj, cj_before)
+    np.testing.assert_array_equal(ck, ck_before)
 
     def lagrangian(r):
         mol_r, p_r, S_r, H_r, I_r, b_mnl_r = state(r)

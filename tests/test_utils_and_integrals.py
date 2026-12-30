@@ -1,5 +1,8 @@
 """Pruebas para parametros, integrales, tensores JK, Lagrangiano y rotaciones orbitales."""
 
+import copy
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from pyscf import gto, scf
@@ -393,6 +396,47 @@ def test_orthonormalize_and_rotate_orbital(h2o_sto3g):
     np.testing.assert_allclose(C_rot.T @ d.S @ C_rot, np.eye(nbf), atol=1e-10)
 
 
+def test_orthonormalize_accepts_ill_conditioned_full_rank_overlap():
+    for scale in (1.0, 1e-20):
+        S = np.diag([scale, scale * 1e-12])
+        C = pynof.orthonormalize(np.eye(2), S)
+        assert np.all(np.isfinite(C))
+        np.testing.assert_allclose(C.T @ S @ C, np.eye(2), atol=1e-8)
+
+
+def test_orthonormalize_rescales_coefficient_columns():
+    for C in (
+        1e-200 * np.eye(2),
+        1e200 * np.eye(2),
+        np.diag([1e-200, 1e200]),
+    ):
+        C_out = pynof.orthonormalize(C, np.eye(2))
+        assert np.all(np.isfinite(C_out))
+        np.testing.assert_allclose(C_out.T @ C_out, np.eye(2), atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "S, message",
+    [
+        (np.diag([1.0, 0.0]), "rank"),
+        (np.diag([1.0, -1.0]), "positive"),
+    ],
+)
+def test_orthonormalize_rejects_invalid_overlap(S, message):
+    with pytest.raises(ValueError, match=message):
+        pynof.orthonormalize(np.eye(2), S)
+    with pytest.raises(ValueError, match=message):
+        pynof.check_ortho(
+            np.eye(2), S, SimpleNamespace(nbf=2), printmode=False
+        )
+
+
+def test_orthonormalize_rejects_dependent_coefficients():
+    C = np.array([[1.0, 1.0], [0.0, 0.0]])
+    with pytest.raises(ValueError, match="rank deficient"):
+        pynof.orthonormalize(C, np.eye(2))
+
+
 def test_check_ortho_fixes_sign_of_all_orbitals(h2o_sto3g):
     # Regresion corregida en commit d0eb967: el ajuste de signo debe cubrir todos los MOs
     d = h2o_sto3g
@@ -464,19 +508,125 @@ def test_multiple_no1_energy_fock_and_lagrange_are_consistent(h2o_sto3g, ipnof):
     J, K = pynof.computeJKj(d.C, d.I, d.b_mnl, p)
     J_MO, K_MO, H_core = pynof.computeJKH_MO(d.C, d.H, d.I, d.b_mnl, p)
 
-    E_direct = pynof.calce(n, cj.copy(), ck.copy(), J_MO, K_MO, H_core, p)
-    F = pynof.computeF_RC_CPU(J, K, n, d.H, cj.copy(), ck.copy(), p)
-    np.testing.assert_allclose(
-        F[1 : p.no1], np.broadcast_to(F[0], (p.no1 - 1, p.nbf, p.nbf)), atol=1e-12
-    )
+    cj_before, ck_before = cj.copy(), ck.copy()
+    E_direct = pynof.calce(n, cj, ck, J_MO, K_MO, H_core, p)
+    np.testing.assert_array_equal(cj, cj_before)
+    np.testing.assert_array_equal(ck, ck_before)
 
-    E_rc, elag_rc, _, _ = pynof.ENERGY1r(d.C, n, d.H, d.I, d.b_mnl, cj.copy(), ck.copy(), p)
-    elag_2, Hmat = pynof.computeLagrange2(n, cj.copy(), ck.copy(), d.C, d.H, d.I, d.b_mnl, p)
+    F = pynof.computeF_RC_CPU(J, K, n, d.H, cj, ck, p)
+    elag_fock = pynof.computeLagrange(F, d.C, p)
+    np.testing.assert_array_equal(cj, cj_before)
+    np.testing.assert_array_equal(ck, ck_before)
+
+    E_rc, elag_rc, _, _ = pynof.ENERGY1r(d.C, n, d.H, d.I, d.b_mnl, cj, ck, p)
+    elag_2, Hmat = pynof.computeLagrange2(n, cj, ck, d.C, d.H, d.I, d.b_mnl, p)
     E_2 = np.trace(elag_2[: p.nbf5, : p.nbf5]) + np.dot(n, np.diag(Hmat))
+    np.testing.assert_array_equal(cj, cj_before)
+    np.testing.assert_array_equal(ck, ck_before)
 
     assert E_rc == pytest.approx(E_direct, abs=1e-10)
     assert E_2 == pytest.approx(E_direct, abs=1e-10)
+    np.testing.assert_allclose(elag_fock, elag_2, atol=1e-10)
     np.testing.assert_allclose(elag_rc, elag_2, atol=1e-10)
+
+
+@pytest.mark.parametrize("no1", [1, 2])
+def test_no1_energy_is_consistent_when_coefficients_are_reused(no1):
+    C = np.eye(2)
+    H = np.zeros((2, 2))
+    I = np.zeros((2, 2, 2, 2))
+    I[0, 0, 0, 0] = 0.7
+    I[1, 1, 1, 1] = 1.1
+    n = np.ones(2)
+    p = SimpleNamespace(
+        ipnof=5, ista=0, no1=no1, ndoc=2 - no1, nsoc=0,
+        nbeta=2, nalpha=2, ndns=2 - no1, ncwo=0,
+        nbf5=2, nbf=2, RI=False, gpu=False, jit=False,
+    )
+    cj, ck = pynof.PNOFi_selector(n, p)
+    cj[np.diag_indices(2)] = 2.0
+    ck[np.diag_indices(2)] = 1.0
+    cj_before, ck_before = cj.copy(), ck.copy()
+    J_MO, K_MO, H_core = pynof.computeJKH_MO(C, H, I, None, p)
+
+    def assert_unchanged():
+        np.testing.assert_array_equal(cj, cj_before)
+        np.testing.assert_array_equal(ck, ck_before)
+
+    E_direct = pynof.calce(n, cj, ck, J_MO, K_MO, H_core, p)
+    assert_unchanged()
+    E_rc, elag_rc, _, _ = pynof.ENERGY1r(C, n, H, I, None, cj, ck, p)
+    assert_unchanged()
+    elag_2, Hmat = pynof.computeLagrange2(n, cj, ck, C, H, I, None, p)
+    assert_unchanged()
+    E_2 = np.trace(elag_2) + np.dot(n, np.diag(Hmat))
+    E_reused, _, _, _ = pynof.ENERGY1r(C, n, H, I, None, cj, ck, p)
+    assert_unchanged()
+
+    assert E_direct == pytest.approx(1.8, abs=1e-12)
+    assert E_rc == pytest.approx(1.8, abs=1e-12)
+    assert E_2 == pytest.approx(1.8, abs=1e-12)
+    assert E_reused == pytest.approx(1.8, abs=1e-12)
+    np.testing.assert_allclose(np.diag(elag_rc), [0.7, 1.1], atol=1e-12)
+    np.testing.assert_allclose(elag_rc, elag_2, atol=1e-12)
+
+
+def test_gpu_no1_paths_match_cpu(h2o_sto3g):
+    cp = pytest.importorskip("cupy")
+    try:
+        device_count = cp.cuda.runtime.getDeviceCount()
+    except Exception as error:
+        pytest.skip(f"CUDA unavailable: {error}")
+    if device_count == 0:
+        pytest.skip("CUDA unavailable")
+
+    d = h2o_sto3g
+    for p_template, auxiliary in ((d.p_full, None), (d.p_ri, d.b_mnl)):
+        p_cpu = copy.copy(p_template)
+        p_cpu.gpu = False
+        p_cpu.no1 = 3
+        p_cpu.ndoc = p_cpu.nbeta - p_cpu.no1
+        p_cpu.ndns = p_cpu.ndoc + p_cpu.nsoc
+        p_cpu.set_ncwo(-1)
+        p_gpu = copy.copy(p_cpu)
+        p_gpu.gpu = True
+
+        gamma = np.random.default_rng(103).uniform(0.15, 0.55, size=p_cpu.nv)
+        n, _ = pynof.ocupacion_trigonometric(
+            gamma, p_cpu.no1, p_cpu.ndoc, p_cpu.nalpha,
+            p_cpu.nv, p_cpu.nbf5, p_cpu.ndns, p_cpu.ncwo,
+        )
+        cj, ck = pynof.PNOFi_selector(n, p_cpu)
+        cj_before, ck_before = cj.copy(), ck.copy()
+
+        J_cpu, K_cpu, H_cpu = pynof.computeJKH_MO(d.C, d.H, d.I, auxiliary, p_cpu)
+        J_gpu, K_gpu, H_gpu = pynof.computeJKH_MO(d.C, d.H, d.I, auxiliary, p_gpu)
+        np.testing.assert_allclose(J_gpu, J_cpu, atol=2e-10)
+        np.testing.assert_allclose(K_gpu, K_cpu, atol=2e-10)
+        np.testing.assert_allclose(H_gpu, H_cpu, atol=2e-10)
+
+        E_cpu = pynof.calce(n, cj, ck, J_cpu, K_cpu, H_cpu, p_cpu)
+        E_gpu = pynof.calce(n, cj, ck, J_gpu, K_gpu, H_gpu, p_gpu)
+        assert E_gpu == pytest.approx(E_cpu, abs=2e-10)
+
+        Jf_cpu, Kf_cpu = pynof.computeJKj(d.C, d.I, auxiliary, p_cpu)
+        Jf_gpu, Kf_gpu = pynof.computeJKj(d.C, d.I, auxiliary, p_gpu)
+        F_cpu = pynof.computeF_RC_CPU(Jf_cpu, Kf_cpu, n, d.H, cj, ck, p_cpu)
+        F_gpu = pynof.computeF_RC_GPU(Jf_gpu, Kf_gpu, n, d.H, cj, ck, p_gpu)
+        np.testing.assert_allclose(F_gpu, F_cpu, atol=2e-10)
+
+        elag_cpu, Hmat_cpu = pynof.computeLagrange2(
+            n, cj, ck, d.C, d.H, d.I, auxiliary, p_cpu
+        )
+        elag_gpu, Hmat_gpu = pynof.computeLagrange2(
+            n, cj, ck, d.C, d.H, d.I, auxiliary, p_gpu
+        )
+        np.testing.assert_allclose(elag_gpu, elag_cpu, atol=2e-10)
+        np.testing.assert_allclose(Hmat_gpu, Hmat_cpu, atol=2e-10)
+        np.testing.assert_array_equal(cj, cj_before)
+        np.testing.assert_array_equal(ck, ck_before)
+
+    cp.cuda.Device(0).synchronize()
 
 
 @pytest.mark.parametrize("use_ri", [False, True])

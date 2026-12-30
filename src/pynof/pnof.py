@@ -1365,10 +1365,12 @@ def calce(n, cj12, ck12, J_MO, K_MO, H_core, p):
     E = E + np.einsum("i,i", n_diagonal[p.nalpha : p.nbf5], np.diagonal(J_MO)[p.nalpha : p.nbf5], optimize=True)
 
     # C^J JMO
+    cj12 = cj12.copy()
     np.fill_diagonal(cj12, 0)  # Remove diag.
     E = E + np.einsum("ij,ji->", cj12, J_MO, optimize=True)  # sum_ij
 
     # C^K KMO
+    ck12 = ck12.copy()
     np.fill_diagonal(ck12, 0)  # Remove diag.
     E = E - np.einsum("ij,ji->", ck12, K_MO, optimize=True)  # sum_ij
 

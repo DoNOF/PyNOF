@@ -119,6 +119,7 @@ def test_fchk_preserves_pyscf_contractions_and_gaussian_ao_order(workdir, cart):
     native = pynof.as_pyscf_mol(p.wfn)
     S = native.intor_symmetric("int1e_ovlp")
     C = pynof.orthonormalize(np.random.default_rng(4).normal(size=(p.nbf, p.nbf)), S)
+    p.nbf5 = min(p.nbf5, p.nbf - 1)
     n = np.zeros(p.nbf5)
     n[: p.nbeta] = 1.0
 
@@ -158,16 +159,38 @@ def test_fchk_preserves_pyscf_contractions_and_gaussian_ao_order(workdir, cart):
 
     order = np.array(order_ao_index(native))
     normalization = np.sqrt(np.diag(S)) if cart else np.ones(p.nbf)
-    expected_mo = (normalization[:, None] * C)[order, :]
+    expected_mo = (normalization[:, None] * C)[order, : p.nbf5]
     mo = _read_fchk_array(text, "Alpha MO coefficients").reshape(
-        (p.nbf, p.nbf), order="F"
+        (p.nbf, p.nbf5), order="F"
     )
     np.testing.assert_allclose(mo, expected_mo, rtol=2e-8, atol=2e-9)
 
     transformed_S = S[np.ix_(order, order)]
     transformed_S /= normalization[order, None]
     transformed_S /= normalization[order][None, :]
-    np.testing.assert_allclose(mo.T @ transformed_S @ mo, np.eye(p.nbf), atol=2e-7)
+    np.testing.assert_allclose(mo.T @ transformed_S @ mo, np.eye(p.nbf5), atol=2e-7)
+    assert scalar("Number of independent functions") == p.nbf5
+    assert p.nbf5 < p.nbf
+    np.testing.assert_allclose(
+        _read_fchk_array(text, "Alpha Orbital Energies"),
+        np.linspace(-1.0, 1.0, p.nbf)[: p.nbf5],
+        rtol=2e-8,
+        atol=2e-9,
+    )
+    np.testing.assert_allclose(
+        _read_fchk_array(text, "Natural orbital occupancies"), n,
+        rtol=2e-8, atol=2e-9,
+    )
+    density_matrix = 2 * np.einsum("i,mi,ni->mn", n, expected_mo, expected_mo)
+    expected_density = np.array([
+        density_matrix[mu, nu]
+        for mu in range(p.nbf)
+        for nu in range(mu + 1)
+    ])
+    np.testing.assert_allclose(
+        _read_fchk_array(text, "Total SCF Density"), expected_density,
+        rtol=2e-8, atol=2e-9,
+    )
 
 
 @pytest.mark.parametrize("cart", [False, True])
@@ -241,6 +264,16 @@ def test_fchk_custom_basis_sorts_primitives_and_resolves_atom_labels(workdir):
     )
     text = filename.with_suffix(".fchk").read_text()
 
+    def scalar(label):
+        line = next(line for line in text.splitlines() if line.startswith(label))
+        return int(line.split()[-1])
+
+    assert scalar("Multiplicity") == 2
+    assert scalar("Number of alpha electrons") == 1
+    assert scalar("Number of beta electrons") == 0
+    assert "Beta Orbital Energies" not in text
+    assert "Beta MO coefficients" not in text
+    assert "Spin SCF Density" not in text
     exponents = _read_fchk_array(text, "Primitive exponents")
     coefficients = _read_fchk_array(text, "Contraction coefficients")
     np.testing.assert_allclose(exponents, [2.0, 1.0, 0.1])

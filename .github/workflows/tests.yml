@@ -2,9 +2,9 @@ name: Tests
 
 on:
   push:
-    branches: [master, main]
+    branches: [master, main, pyscf]
   pull_request:
-    branches: [master, main]
+    branches: [master, main, pyscf]
   workflow_dispatch:
 
 permissions:
@@ -25,7 +25,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Miniconda with Psi4
+      - name: Set up Miniconda with PySCF
         uses: conda-incubator/setup-miniconda@v3
         with:
           auto-update-conda: false
@@ -39,10 +39,10 @@ jobs:
       - name: Install dependencies
         run: |
           mamba install -y -n pynof-ci \
-            "numpy<2.3" \
+            numpy \
             scipy \
             numba \
-            psi4 \
+            pyscf \
             pytest
 
       - name: Install PyNOF (editable, no extra deps)

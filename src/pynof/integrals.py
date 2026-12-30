@@ -219,6 +219,8 @@ def compute_geom_gradients(wfn, mol, n, C, cj12, ck12, elag, p):
         grad[i] += np.einsum("xmn,mn->x", hcore_derivative(i), RDM1, optimize=True)
         grad[i] -= np.einsum("xmn,mn->x", d_s, lag, optimize=True)
 
+    cj12 = cj12.copy()
+    ck12 = ck12.copy()
     np.fill_diagonal(cj12, 0)
     np.fill_diagonal(ck12, 0)
     RDM2 = _geometry_rdm2(n, C, cj12, ck12, n_diagonal, p)
@@ -300,12 +302,14 @@ def JKj_RI(C, b_mnl, p):
 
 def JKj_Full_GPU(C, I, p):
 
+    C = cp.array(C)
+    I = cp.array(I)
     # denmatj
     D = cp.einsum("mi,ni->imn", C[:, 0 : p.nbf5], C[:, 0 : p.nbf5], optimize=True)
     # hstarj
     J = cp.tensordot(D, I, axes=([1, 2], [2, 3]))
     # hstark
-    K = np.einsum("inl,mnsl->ims", D, I, optimize=True)
+    K = cp.einsum("inl,mnsl->ims", D, I, optimize=True)
     # K = cp.tensordot(D, I, axes=([1,2],[1,3]))
 
     return J.get(), K.get()
@@ -314,6 +318,7 @@ def JKj_Full_GPU(C, I, p):
 def JKj_RI_GPU(C, b_mnl, p):
 
     C = cp.array(C)
+    b_mnl = cp.array(b_mnl)
     # b_transform
     b_qnl = cp.tensordot(C[:, 0 : p.nbf5], b_mnl, axes=([0], [0]))
     b_qql = cp.einsum("nq,qnl->ql", C[:, 0 : p.nbf5], b_qnl, optimize=True)
@@ -446,6 +451,7 @@ def JKH_MO_Full_GPU(C, H, I, p):
 
     C = cp.array(C)
     H = cp.array(H)
+    I = cp.array(I)
     # denmatj
     D = cp.einsum("mi,ni->imn", C[:, 0 : p.nbf5], C[:, 0 : p.nbf5], optimize=True)
     # QJMATm
@@ -464,6 +470,7 @@ def JKH_MO_RI_GPU(C, H, b_mnl, p):
 
     C = cp.array(C)
     H = cp.array(H)
+    b_mnl = cp.array(b_mnl)
     # denmatj
     D = cp.einsum("mi,ni->imn", C[:, 0 : p.nbf5], C[:, 0 : p.nbf5], optimize=True)
     # b transform
@@ -714,6 +721,9 @@ def Integrals_MO_Full_CPU(C, H, I, p):
 
 def Integrals_MO_Full_GPU(C, H, I, p):
 
+    C = cp.array(C)
+    H = cp.array(H)
+    I = cp.array(I)
     H_mat = cp.einsum("mi,mn,nj->ij", C, H, C[:, : p.nbf5], optimize=True)
     I_MO = cp.einsum("mp,nq,mnsl,sr,lt->pqrt", C, C[:, : p.nbf5], I, C[:, : p.nbf5], C[:, : p.nbf5], optimize=True)
 
@@ -730,6 +740,9 @@ def Integrals_MO_RI_CPU(C, H, b_mnl, p):
 
 def Integrals_MO_RI_GPU(C, H, b_mnl, p):
 
+    C = cp.array(C)
+    H = cp.array(H)
+    b_mnl = cp.array(b_mnl)
     H_mat = cp.einsum("mi,mn,nj->ij", C, H, C[:, : p.nbf5], optimize=True)
     b_MO = cp.einsum("mp,nq,mnl->pql", C, C[:, : p.nbf5], b_mnl, optimize=True)
 
