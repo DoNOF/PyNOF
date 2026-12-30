@@ -671,6 +671,12 @@ def ECorrNonDyn(n, C, H, I, b_mnl, p):
 
     CK12nd = np.outer(fi, fi)
 
+    if p.ipnof == 8:
+        CK12nd[p.no1 : p.nbeta, p.no1 : p.nbeta] = 0.0
+        if p.nsoc > 0:
+            CK12nd[p.no1 : p.nbeta, p.nbeta : p.nalpha] *= 0.5
+            CK12nd[p.nbeta : p.nalpha, p.no1 : p.nbeta] *= 0.5
+
     beta = np.sqrt((1 - abs(1 - 2 * n)) * n)
 
     for l in range(p.ndoc):

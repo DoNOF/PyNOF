@@ -34,6 +34,41 @@ def test_ecorrnondyn_uses_current_pair_sorting(monkeypatch):
     assert ECndl == pytest.approx(expected, abs=1e-12)
 
 
+def test_ecorrnondyn_pnof8_special_blocks(monkeypatch):
+    p = make_params(ipnof=8, no1=0, ndoc=2, nsoc=1, ncwo=2)
+    n = np.array([0.99, 0.96, 0.5, 0.01, 0.02, 0.015, 0.005])
+    rng = np.random.default_rng(23)
+    K_MO = rng.normal(size=(p.nbf5, p.nbf5))
+    K_MO = 0.5 * (K_MO + K_MO.T)
+    monkeypatch.setattr(
+        pynof,
+        "computeJKH_MO",
+        lambda *args: (np.zeros_like(K_MO), K_MO, np.zeros(p.nbf5)),
+    )
+
+    ECndHF, ECndl = pynof.ECorrNonDyn(n, None, None, None, None, p)
+
+    fi = 2 * n * (1 - n)
+    beta = np.sqrt((1 - abs(1 - 2 * n)) * n)
+    ck = np.outer(fi, fi)
+    ck[p.no1 : p.nbeta, p.no1 : p.nbeta] = 0.0
+    ck[p.no1 : p.nbeta, p.nbeta : p.nalpha] *= 0.5
+    ck[p.nbeta : p.nalpha, p.no1 : p.nbeta] *= 0.5
+    for strong, weak in ((0, np.array([4, 6])), (1, np.array([3, 5]))):
+        ck[strong, weak] = beta[strong] * beta[weak]
+        ck[weak, strong] = beta[weak] * beta[strong]
+        ck[np.ix_(weak, weak)] = -np.outer(beta[weak], beta[weak])
+
+    expected_hf = -np.einsum(
+        "ii,ii->",
+        ck[p.nbeta : p.nalpha, p.nbeta : p.nalpha],
+        K_MO[p.nbeta : p.nalpha, p.nbeta : p.nalpha],
+    )
+    expected_nd = -np.einsum("ij,ji->", ck, K_MO) + np.einsum("ii,ii->", ck, K_MO)
+    assert ECndHF == pytest.approx(expected_hf, abs=1e-12)
+    assert ECndl == pytest.approx(expected_nd, abs=1e-12)
+
+
 def test_build_b_uses_current_pair_labels():
     ndoc = ndns = 2
     ncwo = 2
