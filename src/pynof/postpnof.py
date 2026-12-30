@@ -446,6 +446,24 @@ def ccsd_eq_pyscf(eig, pqrt, pqrt_at, nbeta, nalpha, nbf, mol=None, maxiter=200,
     return ccsd_energy(ts, td, pqrt_cc, nbeta, nalpha, nbf)
 
 
+def ccsd_eq_nof(eig, pqrt, pqrt_at, nbeta, nalpha, nbf, mol=None, maxiter=200, tol=1e-8, energy_tol=1e-10):
+    """Resuelve CCSD con el formalismo restringido de singletes y multipletes.
+
+    Para sistemas cerrados se usa el backend PySCF. Para multipletes, el
+    artículo conserva las ecuaciones restringidas para las amplitudes y aplica
+    los factores de ocupación al evaluarla; por ello se usa el kernel manual.
+    ``pqrt`` y ``pqrt_at`` usan la convención chemists' original.
+    """
+    if nbeta == nalpha:
+        return ccsd_eq_pyscf(
+            eig, pqrt, pqrt_at, nbeta, nalpha, nbf, mol=mol, maxiter=maxiter, tol=tol, energy_tol=energy_tol
+        )
+
+    pqrt_cc = np.einsum("pqsr->sqpr", pqrt, optimize=True)
+    pqrt_at_cc = np.einsum("pqsr->sqpr", pqrt_at, optimize=True)
+    return ccsd_eq(eig, pqrt_cc, pqrt_at_cc, nbeta, nalpha, nbf, maxiter=maxiter, tol=tol, energy_tol=energy_tol)
+
+
 @njit(cache=True)
 def W(i, a, j, b, eri_at, wmn_at, eig, nab, bigomega, cfreq):
     """Interacción atenuada y promediada en el acoplamiento para iajb."""
@@ -759,13 +777,10 @@ def mbpt(n, C, H, I, b_mnl, Dipole, E_nuc, E_elec, p):
     Referencia: Coupling Natural Orbital Functional Theory and Many-Body
     Perturbation Theory by Using Nondynamically Correlated Canonical Orbitals,
     https://doi.org/10.1021/acs.jctc.1c00858.
-    """
-    if p.nalpha != p.nbeta:
-        raise NotImplementedError(
-            "Open-shell NOF-MBPT is not implemented: "
-            "RPA/GW/SOSEX require spin-adapted transition blocks"
-        )
 
+    Con ``nsoc > 0`` se usa el ensemble spin-restringido de multipletes del
+    artículo; no se implementa el estado high-spin ROHF/UCCSD.
+    """
     I = _resolve_eri(I, b_mnl, p)
     if p.nalpha == 0 or p.nvir == 0:
         raise ValueError("MBPT requires at least one occupied and one virtual orbital")
@@ -867,11 +882,16 @@ def mbpt(n, C, H, I, b_mnl, Dipole, E_nuc, E_elec, p):
         wmn_at, eig, pqrt, pqrt_at, bigomega, nab, p.nbeta, p.nalpha, p.nbf
     )
 
+    if p.nalpha != p.nbeta:
+        # La traza FURCHE cerrada no incluye los pesos del ensemble multiplete.
+        # La integral de frecuencia ponderada es la expresión equivalente válida.
+        EcRPA = iEcRPA
+
     iEcRPASOS = iEcRPA + iEcSOSEX
 
     # Eq. (26)
     print(" ....Computing ccsd")
-    EcCCSD = ccsd_eq_pyscf(eig, pqrt, pqrt_at, p.nbeta, p.nalpha, p.nbf, mol=p.wfn)
+    EcCCSD = ccsd_eq_nof(eig, pqrt, pqrt_at, p.nbeta, p.nalpha, p.nbf, mol=p.wfn)
 
     ECndHF, ECndl = ECorrNonDyn(n, C, H, I, b_mnl, p)
 

@@ -495,15 +495,13 @@ def test_ccsd_eq_scaling_preserves_amplitude_update_convergence(capsys):
 
 # Reference: PySCF 2.7 RCCSD with diis=False; eq. (26) was evaluated independently
 # with unattenuated ERIs and the restricted open-shell occupation factors.
-def test_ccsd_eq_open_shell_matches_restricted_reference(capsys):
+def test_ccsd_eq_nof_open_shell_matches_restricted_reference(capsys):
     rng = np.random.default_rng(42)
     pqrt_at = _symmetric_eri(rng, 4, scale=0.05)
     pqrt = _symmetric_eri(rng, 4, scale=0.05)
-    permuted = np.einsum("pqsr->sqpr", pqrt)
-    permuted_at = np.einsum("pqsr->sqpr", pqrt_at)
     eig = np.array([-1.2, -0.8, -0.4, 0.7])
 
-    energy = pynof.ccsd_eq(eig, permuted, permuted_at, 1, 3, 4)
+    energy = pynof.ccsd_eq_nof(eig, pqrt, pqrt_at, 1, 3, 4)
 
     assert energy == pytest.approx(0.00048729474829821017, abs=2e-11)
     capsys.readouterr()
@@ -674,16 +672,19 @@ def test_nofmp2_dynamic_energy_matches_spin_block_reference():
     assert energy == pytest.approx(expected, abs=1e-14)
 
 
-def test_mbpt_rejects_open_shell_rpa_family_before_resolving_eris(monkeypatch, capsys):
+def test_mbpt_open_shell_reaches_eri_resolution(monkeypatch):
     from types import SimpleNamespace
+
+    class StopMBPT(Exception):
+        pass
 
     p = SimpleNamespace(nalpha=1, nbeta=0)
 
-    def fail_if_called(*args):
-        pytest.fail("Open-shell MBPT must be rejected before resolving ERIs")
+    def stop_before_fock(*args):
+        raise StopMBPT
 
-    monkeypatch.setattr("pynof.postpnof._resolve_eri", fail_if_called)
-    with pytest.raises(NotImplementedError, match="Open-shell NOF-MBPT"):
+    monkeypatch.setattr("pynof.postpnof._resolve_eri", stop_before_fock)
+    with pytest.raises(StopMBPT):
         pynof.mbpt(
             np.array([0.5]),
             np.eye(1),
@@ -695,8 +696,6 @@ def test_mbpt_rejects_open_shell_rpa_family_before_resolving_eris(monkeypatch, c
             0.0,
             p,
         )
-
-    assert capsys.readouterr().out == ""
 
 
 def test_mbpt_reconstructs_four_index_eri_from_ri(monkeypatch, capsys):
@@ -773,6 +772,37 @@ def test_mbpt_full_and_ri_end_to_end_with_same_orbitals(workdir, capfd):
     for key, expected in reference.items():
         assert full[key] == pytest.approx(expected, abs=2.5e-6)
         assert ri[key] == pytest.approx(full[key], abs=1e-4)
+
+
+def test_mbpt_multiplet_end_to_end(workdir, capfd):
+    import re
+
+    mol = pynof.molecule(
+        """
+1 2
+Li 0.0 0.0 0.0
+H 0.0 0.0 1.595
+"""
+    )
+    p = pynof.param(mol, "sto-3g")
+    p.ipnof = 7
+    p.ista = 1
+    p.RI = False
+    p.orb_method = "ID"
+    p.occ_method = "Trigonometric"
+    p.set_ncwo(4)
+    total_energy, C, n, _ = pynof.compute_energy(mol, p, printmode=False, dipole=False)
+    _, _, _, H, I, _, Dipole = pynof.compute_integrals(p.wfn, mol, p)
+    E_nuc = mol.nuclear_repulsion_energy()
+    capfd.readouterr()
+
+    pynof.mbpt(n, C, H, I, [], Dipole, E_nuc, total_energy - E_nuc, p)
+    output = capfd.readouterr().out
+    corrections = {key: float(value) for key, value in re.findall(r"Ec\(([^)]+)\)\s+=\s+([-+]?\d+\.\d+)", output)}
+
+    assert corrections["MP2"] == pytest.approx(-0.000193, abs=2.5e-6)
+    assert corrections["CCSD"] == pytest.approx(-0.000109, abs=2.5e-6)
+    assert corrections["RPA-FURCHE"] == corrections["RPA"]
 
 
 def test_ext_koopmans_selects_positive_modes_with_dyson_occupation():
