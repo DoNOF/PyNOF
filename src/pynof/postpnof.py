@@ -900,10 +900,10 @@ def mbpt(n, C, H, I, b_mnl, Dipole, E_nuc, E_elec, p):
         wmn_at, eig, pqrt, pqrt_at, bigomega, nab, p.nbeta, p.nalpha, p.nbf
     )
 
-    if p.nalpha != p.nbeta:
-        # La traza FURCHE cerrada no incluye los pesos del ensemble multiplete.
-        # La integral de frecuencia ponderada es la expresión equivalente válida.
-        EcRPA = iEcRPA
+    # La traza FURCHE es la expresión cerrada del caso singlete. Para
+    # multipletes se usa la integral de frecuencia ponderada de Eq. (24),
+    # como en el artículo; no se etiquete esa integral como FURCHE.
+    EcRPA_furche = EcRPA if p.nalpha == p.nbeta else None
 
     iEcRPASOS = iEcRPA + iEcSOSEX
 
@@ -922,7 +922,10 @@ def mbpt(n, C, H, I, b_mnl, Dipole, E_nuc, E_elec, p):
     print(" E(PNOFi)             = {: f}".format(EPNOF))
     print("")
     print(" Ec(ND)               = {: f}".format(ECndl))
-    print(" Ec(RPA-FURCHE)       = {: f}".format(EcRPA))
+    if EcRPA_furche is not None:
+        print(" Ec(RPA-FURCHE)       = {: f}".format(EcRPA_furche))
+    else:
+        print(" Ec(RPA-FURCHE)       = not applicable for restricted multiplets")
     print(" Ec(RPA)              = {: f}".format(iEcRPA))
     print(" Ec(AC-SOSEX)         = {: f}".format(iEcSOSEX))
     print(" Ec(RPA+AC-SOSEX)     = {: f}".format(iEcRPASOS))
@@ -932,7 +935,8 @@ def mbpt(n, C, H, I, b_mnl, Dipole, E_nuc, E_elec, p):
     print(" Ec(MP2)              = {: f}".format(EcMP2))
     print(" Ec(CCSD)             = {: f}".format(EcCCSD))
     print("")
-    print(" E(RPA-FURCHE)       = {: f}".format(ESD + EcRPA))
+    if EcRPA_furche is not None:
+        print(" E(RPA-FURCHE)       = {: f}".format(ESD + EcRPA_furche))
     print(" E(RPA)              = {: f}".format(ESD + iEcRPA))
     print(" E(RPA+AC-SOSEX)     = {: f}".format(ESD + iEcRPASOS))
     print(" E(GW@GM)            = {: f}".format(ESD + EcGoWo))
@@ -941,7 +945,8 @@ def mbpt(n, C, H, I, b_mnl, Dipole, E_nuc, E_elec, p):
     print(" E(MP2)              = {: f}".format(ESD + EcMP2))
     print(" E(CCSD)             = {: f}".format(ESD + EcCCSD))
     print("")
-    print(" E(NOF-c-RPA-FURCHE)       = {: f}".format(ESDc + EcRPA))
+    if EcRPA_furche is not None:
+        print(" E(NOF-c-RPA-FURCHE)       = {: f}".format(ESDc + EcRPA_furche))
     print(" E(NOF-c-RPA)              = {: f}".format(ESDc + iEcRPA))
     print(" E(NOF-c-RPA+AC+SOSEX)     = {: f}".format(ESDc + iEcRPASOS))
     print(" E(NOF-c-GW@GM)            = {: f}".format(ESDc + EcGoWo))

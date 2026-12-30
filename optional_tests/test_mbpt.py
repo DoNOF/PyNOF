@@ -852,7 +852,9 @@ H 0.0 0.0 1.595
 
     assert corrections["MP2"] == pytest.approx(-0.000193, abs=2.5e-6)
     assert corrections["CCSD"] == pytest.approx(-0.000109, abs=2.5e-6)
-    assert corrections["RPA-FURCHE"] == corrections["RPA"]
+    assert corrections["RPA"] == pytest.approx(-0.000380, abs=2.5e-6)
+    assert "RPA-FURCHE" not in corrections
+    assert "not applicable for restricted multiplets" in output
 
 
 def test_ext_koopmans_selects_positive_modes_with_dyson_occupation():
