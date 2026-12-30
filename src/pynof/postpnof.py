@@ -390,6 +390,62 @@ def ccsd_energy(ts, td, pqrt, nbeta, nalpha, nbf):
     return energy
 
 
+def ccsd_eq_pyscf(eig, pqrt, pqrt_at, nbeta, nalpha, nbf, mol=None, maxiter=200, tol=1e-8, energy_tol=1e-10):
+    """Resuelve amplitudes CCSD con PySCF y evalúa la energía NOF-c.
+
+    ``pqrt`` y ``pqrt_at`` deben estar en la convención chemists' original.
+    PySCF resuelve las amplitudes con las ERIs atenuadas; la energía final se
+    evalúa con las ERIs completas para evitar doble conteo. La transformación
+    identidad permite empaquetar directamente el tensor canonical y las
+    ocupaciones binarias son formales para el kernel de amplitudes.
+    """
+    if nbeta != nalpha:
+        raise NotImplementedError("PySCF CCSD backend currently supports closed-shell NOF-MBPT only")
+    if nalpha == 0 or nalpha == nbf:
+        return 0.0
+    if mol is None:
+        raise ValueError("A PySCF molecule is required by the CCSD backend")
+
+    from pyscf import cc, scf
+    from pyscf.cc import addons
+    from pyscf.cc import ccsd as ccsd_module
+
+    native_mol = pynof.as_pyscf_mol(mol)
+    C_ao = np.eye(nbf)
+    mo_occ = np.r_[np.full(nalpha, 2.0), np.zeros(nbf - nalpha)]
+    mf = scf.RHF(native_mol)
+    mf.mo_coeff = C_ao
+    mf.mo_occ = mo_occ
+    mf.mo_energy = eig
+    mf.converged = True
+    mf._eri = pqrt_at
+    mycc = cc.RCCSD(mf, mo_coeff=C_ao, mo_occ=mo_occ)
+    mycc.incore_complete = True
+    mycc.verbose = 0
+    mycc.e_hf = 0.0
+    eris = mycc.ao2mo(C_ao)
+    eris.fock = np.diag(eig)
+    eris.mo_energy = eig
+    t1, t2 = mycc.get_init_guess(eris)
+    converged, _, t1, t2 = ccsd_module.kernel(
+        mycc,
+        eris=eris,
+        t1=t1,
+        t2=t2,
+        max_cycle=maxiter,
+        tol=energy_tol,
+        tolnormt=tol,
+        verbose=0,
+    )
+    if not converged:
+        raise RuntimeError("CCSD did not converge after {} iterations".format(maxiter))
+
+    ts = addons.spatial2spin(t1)
+    td = addons.spatial2spin(t2)
+    pqrt_cc = np.einsum("pqsr->sqpr", pqrt, optimize=True)
+    return ccsd_energy(ts, td, pqrt_cc, nbeta, nalpha, nbf)
+
+
 @njit(cache=True)
 def W(i, a, j, b, eri_at, wmn_at, eig, nab, bigomega, cfreq):
     """Interacción atenuada y promediada en el acoplamiento para iajb."""
@@ -815,9 +871,7 @@ def mbpt(n, C, H, I, b_mnl, Dipole, E_nuc, E_elec, p):
 
     # Eq. (26)
     print(" ....Computing ccsd")
-    pqrt_at = np.einsum("pqsr->sqpr", pqrt_at, optimize=True)
-    pqrt = np.einsum("pqsr->sqpr", pqrt, optimize=True)
-    EcCCSD = ccsd_eq(eig, pqrt, pqrt_at, p.nbeta, p.nalpha, p.nbf)
+    EcCCSD = ccsd_eq_pyscf(eig, pqrt, pqrt_at, p.nbeta, p.nalpha, p.nbf, mol=p.wfn)
 
     ECndHF, ECndl = ECorrNonDyn(n, C, H, I, b_mnl, p)
 

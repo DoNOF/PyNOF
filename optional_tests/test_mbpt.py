@@ -466,6 +466,21 @@ def test_ccsd_eq_matches_restricted_reference_with_nonzero_t1(capsys):
     capsys.readouterr()
 
 
+def test_ccsd_eq_pyscf_matches_manual(capsys):
+    from conftest import make_h2
+
+    mol = make_h2()
+    p = pynof.param(mol, "sto-3g")
+    pqrt = _symmetric_eri(np.random.default_rng(26), 2)
+    permuted = np.einsum("pqsr->sqpr", pqrt)
+    eig = np.array([-0.8, 0.7])
+    expected = pynof.ccsd_eq(eig, permuted, permuted.copy(), 1, 1, 2)
+    actual = pynof.ccsd_eq_pyscf(eig, pqrt, pqrt, 1, 1, 2, mol=p.wfn)
+
+    assert actual == pytest.approx(expected, abs=2e-10)
+    capsys.readouterr()
+
+
 def test_ccsd_eq_scaling_preserves_amplitude_update_convergence(capsys):
     pqrt = _symmetric_eri(np.random.default_rng(26), 2)
     permuted = np.einsum("pqsr->sqpr", pqrt)
