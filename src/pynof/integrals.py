@@ -22,6 +22,9 @@ def compute_integrals(wfn, mol, p):
     S = mol.intor_symmetric("int1e_ovlp")
     T = mol.intor_symmetric("int1e_kin")
     V = mol.intor_symmetric("int1e_nuc")
+    if mol.has_ecp():
+        # PySCF obtains ECP integrals from libcint through this operator.
+        V += mol.intor_symmetric("ECPscalar")
     H = T + V
 
     # Keep PyNOF's historical <-r> tensor convention.

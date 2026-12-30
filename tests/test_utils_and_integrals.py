@@ -219,21 +219,7 @@ def test_molecule_defers_basis_selection_for_heavy_elements(workdir):
     assert p.nbf == native.nao_nr() > 1
 
 
-def test_pyscf_backend_rejects_unsupported_ecp_and_nuclear_models():
-    from types import SimpleNamespace
-
-    native = gto.M(
-        atom="Na 0 0 0", basis="lanl2dz", ecp="lanl2dz", spin=1, verbose=0
-    )
-    with pytest.raises(NotImplementedError, match="ECP/PP"):
-        pynof.param(pynof.molecule(native), "lanl2dz")
-    with pytest.raises(NotImplementedError, match="ECP/PP"):
-        pynof.run_hf(native)
-    with pytest.raises(NotImplementedError, match="ECP/PP"):
-        pynof.compute_integrals(native, None, SimpleNamespace(RI=False, gpu=False))
-    with pytest.raises(NotImplementedError, match="ECP/PP"):
-        pynof.compute_geom_gradients(native, None, None, None, None, None, None, None)
-
+def test_pyscf_backend_rejects_unsupported_nuclear_models():
     native = gto.Mole()
     native.atom = "H 0 0 0; H 0 0 0.74"
     native.basis = "sto-3g"
@@ -242,6 +228,48 @@ def test_pyscf_backend_rejects_unsupported_ecp_and_nuclear_models():
     native.build(dump_input=False, parse_arg=False)
     with pytest.raises(NotImplementedError, match="nuclear models"):
         pynof.param(pynof.molecule(native), "sto-3g")
+
+
+def test_ecp_integrals_and_hf_guess_match_pyscf():
+    from pyscf.data import elements
+    from pyscf.scf import hf
+
+    native = gto.M(
+        atom="Na 0 0 0; Cl 0 0 2",
+        basis="lanl2dz",
+        ecp="lanl2dz",
+        verbose=0,
+    )
+    mol = pynof.molecule(native)
+    p = pynof.param(mol, "lanl2dz")
+    native_p = pynof.as_pyscf_mol(p.wfn)
+
+    assert native_p.has_ecp()
+    assert p.ne == native_p.nelectron == 8
+    np.testing.assert_array_equal(native_p.atom_charges(), [1, 7])
+    _, masses, _, charges, _ = mol.to_arrays()
+    np.testing.assert_array_equal(charges, [1, 7])
+    np.testing.assert_allclose(
+        masses,
+        [elements.COMMON_ISOTOPE_MASSES[11], elements.COMMON_ISOTOPE_MASSES[17]],
+    )
+
+    S, T, V, H, I, b_mnl, Dipole = pynof.compute_integrals(p.wfn, mol, p)
+    np.testing.assert_allclose(H, hf.get_hcore(native_p), atol=1e-12)
+    np.testing.assert_allclose(
+        V,
+        native_p.intor_symmetric("int1e_nuc")
+        + native_p.intor_symmetric("ECPscalar"),
+        atol=1e-12,
+    )
+    np.testing.assert_allclose(H, T + V, atol=1e-12)
+
+    E_elec, _ = pynof.run_hf(p.wfn)
+    mf = scf.RHF(native_p)
+    mf.verbose = 0
+    E_pyscf = mf.kernel()
+    assert mf.converged
+    assert E_elec == pytest.approx(E_pyscf - native_p.energy_nuc(), abs=1e-10)
 
 
 def test_projection_cross_basis_overlap_uses_pyscf():

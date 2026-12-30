@@ -30,10 +30,17 @@ def _basis_name(basis):
 
 
 def _masses(mol):
-    charges = mol.atom_charges()
-    masses = np.array([
-        elements.COMMON_ISOTOPE_MASSES[z] if z > 0 else 0.0 for z in charges
-    ])
+    masses = np.zeros(mol.natm)
+    for ia in range(mol.natm):
+        symbol = mol.atom_symbol(ia)
+        try:
+            # ECP builds replace atom charges by the remaining valence charges.
+            # Use the element label to obtain the physical isotope mass instead.
+            z = elements.charge(symbol)
+        except (KeyError, RuntimeError):
+            z = mol.atom_charge(ia)
+        if z > 0:
+            masses[ia] = elements.COMMON_ISOTOPE_MASSES[z]
     nucprop = mol.nucprop or {}
     for ia in range(mol.natm):
         symbol = mol.atom_symbol(ia)
@@ -72,8 +79,10 @@ def _atom_basis(mol, iatom):
 def _validate_calculation_mol(mol):
     if not getattr(mol, "_pynof_basis_ready", True) or mol.nao_nr() == 0:
         raise ValueError("Orbital basis is not initialized; call pynof.param() first")
-    if mol.has_ecp() or mol.pseudo:
-        raise NotImplementedError("PyNOF does not support ECP/PP with the PySCF backend")
+    if mol.pseudo:
+        raise NotImplementedError(
+            "PyNOF does not support GTH pseudopotentials; use an ECP with libcint"
+        )
     if mol.nucmod:
         raise NotImplementedError("PyNOF does not support custom nuclear models")
 
